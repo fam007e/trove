@@ -1,5 +1,7 @@
 package com.trove.server.ftp.commands
 
+import com.trove.server.ftp.resolvePath
+
 import com.trove.server.ftp.FtpSession
 import java.io.Writer
 
@@ -23,7 +25,7 @@ class NoopCommand : FtpCommand {
 
 class SizeCommand : FtpCommand {
     override suspend fun execute(session: FtpSession, argument: String, writer: Writer) {
-        val result = session.currentDirectory.findChild(argument)
+        val result = session.resolvePath(argument)
         if (result is com.trove.core.fs.Result.Success) {
             writer.writeResponse(213, result.value.size.toString())
         } else {

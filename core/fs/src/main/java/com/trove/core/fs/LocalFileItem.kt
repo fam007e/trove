@@ -84,6 +84,7 @@ class LocalFileItem(private val file: File) : FileItem {
     }
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
+        if (!isValidChildName(name)) return@withContext Result.Failure(IOException("Invalid name"))
         try {
             val newFile = File(file, name)
             if (newFile.createNewFile()) {
@@ -97,6 +98,7 @@ class LocalFileItem(private val file: File) : FileItem {
     }
 
     override suspend fun createDirectory(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
+        if (!isValidChildName(name)) return@withContext Result.Failure(IOException("Invalid name"))
         try {
             val newDir = File(file, name)
             if (newDir.mkdir()) {
@@ -122,6 +124,7 @@ class LocalFileItem(private val file: File) : FileItem {
     }
 
     override suspend fun rename(newName: String): Result<FileItem> = withContext(Dispatchers.IO) {
+        if (!isValidChildName(newName)) return@withContext Result.Failure(IOException("Invalid name"))
         try {
             val dest = File(file.parentFile, newName)
             if (isOccupied(dest)) {
@@ -139,6 +142,7 @@ class LocalFileItem(private val file: File) : FileItem {
     override suspend fun copyTo(dest: FileItem): Result<FileItem> = copyInto(this, dest)
 
     override suspend fun moveTo(destDir: FileItem, newName: String): Result<FileItem> = withContext(Dispatchers.IO) {
+        if (!isValidChildName(newName)) return@withContext Result.Failure(IOException("Invalid name"))
         if (destDir is LocalFileItem) {
             if (isDirectory && isSameOrDescendant(this@LocalFileItem, destDir)) {
                 return@withContext Result.Failure(IOException("Cannot move a folder into itself"))
@@ -169,6 +173,7 @@ class LocalFileItem(private val file: File) : FileItem {
             )
 
     override suspend fun findChild(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
+        if (!isValidChildName(name)) return@withContext Result.Failure(IOException("Invalid name"))
         try {
             val child = File(file, name)
             if (child.exists()) {

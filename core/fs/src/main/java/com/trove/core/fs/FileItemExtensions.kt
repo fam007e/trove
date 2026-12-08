@@ -12,7 +12,7 @@ suspend fun FileItem.resolve(path: String, jailRoot: FileItem? = null): Result<F
     }
     if (path.isEmpty() || path == ".") return Result.Success(this)
     
-    val parts = path.split("/").filter { it.isNotEmpty() }
+    val parts = path.split("/").filter { it.isNotEmpty() && it != "." }
     var current: FileItem = this
     
     for (part in parts) {
