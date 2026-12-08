@@ -16,7 +16,10 @@ import javax.crypto.SecretKey
  */
 object VaultManager {
 
-    private const val VAULT_META_FILE = ".trve_vault"
+    const val VAULT_META_FILE = ".trve_vault"
+
+    // Stored encrypted. Decrypting it back proves the passphrase is the right one.
+    private val VERIFIER = "TROVE-VAULT-OK".toByteArray(Charsets.US_ASCII)
 
     /**
      * Initialize a new encrypted vault inside [directory].
@@ -37,13 +40,10 @@ object VaultManager {
                     val metaItem = res.value
                     when (val out = metaItem.openOutputStream(append = false)) {
                         is Result.Success -> {
-                            val header = TrveHeader(
-                                salt = salt,
-                                noncePrefix = ByteArray(TrveHeader.NONCE_PREFIX_LENGTH).apply {
-                                    SecureRandom().nextBytes(this)
-                                }
-                            )
-                            out.value.use { header.write(it) }
+                            val noncePrefix = ByteArray(TrveHeader.NONCE_PREFIX_LENGTH)
+                            SecureRandom().nextBytes(noncePrefix)
+                            TrveChunkedOutputStream(out.value, key, salt, noncePrefix)
+                                .use { it.write(VERIFIER) }
                             Result.Success(VaultFileItem(directory, key, salt))
                         }
                         is Result.Failure -> Result.Failure(out.exception)
@@ -69,9 +69,19 @@ object VaultManager {
                     val metaItem = findRes.value
                     when (val inRes = metaItem.openInputStream()) {
                         is Result.Success -> {
-                            val header = inRes.value.use { TrveHeader.read(it) }
-                            val key = KeyDerivation.deriveKey(passphrase, header.salt)
-                            Result.Success(VaultFileItem(directory, key, header.salt))
+                            val bytes = inRes.value.use { it.readBytes() }
+                            val salt = TrveHeader.read(bytes.inputStream()).salt
+                            val key = KeyDerivation.deriveKey(passphrase, salt)
+                            val verifier = try {
+                                TrveChunkedInputStream(bytes.inputStream(), key).readBytes()
+                            } catch (_: java.security.GeneralSecurityException) {
+                                null
+                            }
+                            if (verifier?.contentEquals(VERIFIER) == true) {
+                                Result.Success(VaultFileItem(directory, key, salt))
+                            } else {
+                                Result.Failure(SecurityException("Wrong passphrase"))
+                            }
                         }
                         is Result.Failure -> Result.Failure(inRes.exception)
                     }
