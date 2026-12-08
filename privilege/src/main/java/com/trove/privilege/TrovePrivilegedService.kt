@@ -1,5 +1,6 @@
 package com.trove.privilege
 
+import android.content.Context
 import android.os.Binder
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
@@ -16,7 +17,11 @@ import java.io.IOException
  * 2. Absolute Pathing: Always uses canonical paths to prevent traversal attacks.
  * 3. Atomic Operations: Prefers atomic filesystem calls where possible.
  */
-class TrovePrivilegedService(private val expectedUid: Int) : ITrovePrivileged.Stub() {
+class TrovePrivilegedService(context: Context) : ITrovePrivileged.Stub() {
+
+    // Shizuku instantiates user services with () or (Context) only; the Context
+    // belongs to Trove's package, so its uid is the one caller we accept.
+    private val expectedUid: Int = context.applicationInfo.uid
 
     private val TAG = "TrovePrivileged"
 

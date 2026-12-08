@@ -65,10 +65,10 @@ class BrowseActivity : AppCompatActivity(),
         }
     }
 
-    private val shizukuPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
+    // Shizuku permissions are not Android runtime permissions: the answer
+    // arrives through Shizuku's own listener.
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+        if (grantResult == PackageManager.PERMISSION_GRANTED) {
             bindShizukuService()
         } else {
             Toast.makeText(this, "Shizuku permission denied", Toast.LENGTH_SHORT).show()
@@ -98,6 +98,7 @@ class BrowseActivity : AppCompatActivity(),
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
         dualPaneState.setDualPane(Prefs.dualPane)
 
         val rootLayout = LinearLayout(this).apply {
@@ -767,6 +768,11 @@ class BrowseActivity : AppCompatActivity(),
             }
             .setNegativeButton("Use SAF only") { d, _ -> d.dismiss() }
             .show()
+    }
+
+    override fun onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        super.onDestroy()
     }
 
     private fun tryMountShizuku() {
