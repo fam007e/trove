@@ -13,8 +13,7 @@ import org.apache.commons.compress.archivers.zip.ZipFile as CommonsZipFile
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.util.zip.ZipEntry
 
@@ -47,12 +46,10 @@ class ArchiveTree private constructor(
             val entry = commonsZip.getEntry(entryPath)
                 ?: return Result.Failure(NoSuchElementException("Entry $entryPath not found in archive"))
 
-            val stream = commonsZip.getInputStream(entry)
-            val baos = ByteArrayOutputStream()
-            stream.use { it.copyTo(baos) }
-            commonsZip.close()
-            channel.close()
-            Result.Success(ByteArrayInputStream(baos.toByteArray()))
+            Result.Success(closingWith(commonsZip.getInputStream(entry)) {
+                commonsZip.close()
+                channel.close()
+            })
         } catch (e: Exception) {
             channel.close()
             Result.Failure(e)
@@ -70,32 +67,24 @@ class ArchiveTree private constructor(
                 builder.setPassword(password.toCharArray())
             }
             val sevenZFile = builder.get()
-            var matched = false
-            val baos = ByteArrayOutputStream()
-
             var entry = sevenZFile.nextEntry
-            while (entry != null) {
-                val normalized = entry.name.trim().replace('\\', '/').trim('/')
-                if (normalized == entryPath) {
-                    matched = true
-                    val buffer = ByteArray(8192)
-                    var read: Int
-                    while (sevenZFile.read(buffer).also { read = it } != -1) {
-                        baos.write(buffer, 0, read)
-                    }
-                    break
-                }
+            while (entry != null && entry.name.trim().replace('\\', '/').trim('/') != entryPath) {
                 entry = sevenZFile.nextEntry
             }
-
-            sevenZFile.close()
-            channel.close()
-
-            if (matched) {
-                Result.Success(ByteArrayInputStream(baos.toByteArray()))
-            } else {
-                Result.Failure(NoSuchElementException("Entry $entryPath not found in 7z archive"))
+            if (entry == null) {
+                sevenZFile.close()
+                channel.close()
+                return Result.Failure(NoSuchElementException("Entry $entryPath not found in 7z archive"))
             }
+            // SevenZFile is not an InputStream; adapt its read() so bytes flow on demand.
+            val current = object : InputStream() {
+                override fun read(): Int = sevenZFile.read()
+                override fun read(b: ByteArray, off: Int, len: Int): Int = sevenZFile.read(b, off, len)
+            }
+            Result.Success(closingWith(current) {
+                sevenZFile.close()
+                channel.close()
+            })
         } catch (e: Exception) {
             channel.close()
             Result.Failure(e)
@@ -110,33 +99,39 @@ class ArchiveTree private constructor(
         return try {
             val decompressedIn = wrapDecompressor(baseIn, archiveType)
             val tarIn = TarArchiveInputStream(decompressedIn)
-            val baos = ByteArrayOutputStream()
-            var matched = false
-
             var entry: TarArchiveEntry? = tarIn.nextTarEntry
-            while (entry != null) {
-                val normalized = entry.name.trim().replace('\\', '/').trim('/')
-                if (normalized == entryPath) {
-                    matched = true
-                    tarIn.copyTo(baos)
-                    break
-                }
+            while (entry != null && entry.name.trim().replace('\\', '/').trim('/') != entryPath) {
                 entry = tarIn.nextTarEntry
             }
-
-            tarIn.close()
-            baseIn.close()
-
-            if (matched) {
-                Result.Success(ByteArrayInputStream(baos.toByteArray()))
-            } else {
-                Result.Failure(NoSuchElementException("Entry $entryPath not found in tar archive"))
+            if (entry == null) {
+                tarIn.close()
+                baseIn.close()
+                return Result.Failure(NoSuchElementException("Entry $entryPath not found in tar archive"))
             }
+            // A TarArchiveInputStream reports EOF at the end of the current entry.
+            Result.Success(closingWith(tarIn) {
+                tarIn.close()
+                baseIn.close()
+            })
         } catch (e: Exception) {
             baseIn.close()
             Result.Failure(e)
         }
     }
+
+    /**
+     * Streams an entry instead of buffering it: a 2 GB file inside an archive
+     * must not need 2 GB of heap. The archive stays open until close().
+     */
+    private fun closingWith(entry: InputStream, release: () -> Unit): InputStream =
+        object : FilterInputStream(entry) {
+            private var closed = false
+            override fun close() {
+                if (closed) return
+                closed = true
+                release()
+            }
+        }
 
     companion object {
         suspend fun build(sourceItem: FileItem, password: String? = null): Result<ArchiveTree> = withContext(Dispatchers.IO) {
