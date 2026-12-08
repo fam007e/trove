@@ -134,67 +134,24 @@ class LocalFileItem(private val file: File) : FileItem {
         }
     }
 
-    override suspend fun copyTo(dest: FileItem): Result<FileItem> = withContext(Dispatchers.IO) {
-        // Basic implementation for local to local
-        if (dest is LocalFileItem) {
-            try {
-                file.copyRecursively(File(dest.path, file.name), overwrite = true)
-                Result.Success(LocalFileItem(File(dest.path, file.name)))
-            } catch (e: Exception) {
-                Result.Failure(e)
-            }
-        } else {
-            // Generic implementation using streams
-            try {
-                val targetFileResult = dest.createFile(file.name)
-                if (targetFileResult is Result.Failure) return@withContext targetFileResult as Result<FileItem>
-                val targetFile = (targetFileResult as Result.Success).value
-
-                openInputStream().flatMap { input ->
-                    targetFile.openOutputStream(false).map { output ->
-                        input.use { i -> output.use { o -> i.copyTo(o) } }
-                        targetFile
-                    }
-                }
-            } catch (e: Exception) {
-                Result.Failure(e)
-            }
-        }
-    }
+    override suspend fun copyTo(dest: FileItem): Result<FileItem> = copyInto(this, dest)
 
     override suspend fun moveTo(destDir: FileItem, newName: String): Result<FileItem> = withContext(Dispatchers.IO) {
         if (destDir is LocalFileItem) {
-            try {
-                val destFile = File(destDir.path, newName)
-                if (file.renameTo(destFile)) {
-                    Result.Success(LocalFileItem(destFile))
-                } else {
-                    // Fallback to copy + delete
-                    copyTo(destDir).flatMap { copiedItem ->
-                        if (copiedItem.name != newName) {
-                            copiedItem.rename(newName).flatMap { renamed ->
-                                delete().map { renamed }
-                            }
-                        } else {
-                            delete().map { copiedItem }
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Result.Failure(e)
+            if (isDirectory && isSameOrDescendant(this@LocalFileItem, destDir)) {
+                return@withContext Result.Failure(IOException("Cannot move a folder into itself"))
             }
-        } else {
-            // Cross-provider move
-            copyTo(destDir).flatMap { copiedItem ->
-                if (copiedItem.name != newName) {
-                    copiedItem.rename(newName).flatMap { renamed ->
-                        delete().map { renamed }
-                    }
-                } else {
-                    delete().map { copiedItem }
-                }
+            val destFile = File(destDir.path, newName)
+            // Moving onto its own location is a no-op, never a delete.
+            if (destFile.canonicalPath == file.canonicalPath) {
+                return@withContext Result.Success(this@LocalFileItem)
+            }
+            if (file.renameTo(destFile)) {
+                return@withContext Result.Success(LocalFileItem(destFile))
             }
         }
+        // Different volume or backend: copy first, delete the source only on success.
+        copyInto(this@LocalFileItem, destDir, newName).flatMap { copied -> delete().map { copied } }
     }
 
     override suspend fun findChild(name: String): Result<FileItem> = withContext(Dispatchers.IO) {

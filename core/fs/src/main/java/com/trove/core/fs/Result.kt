@@ -31,4 +31,11 @@ sealed class Result<out T> {
             is Failure -> exception
         }
     }
+
+    fun getOrThrow(): T {
+        return when (this) {
+            is Success -> value
+            is Failure -> throw exception
+        }
+    }
 }
