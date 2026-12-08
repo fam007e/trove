@@ -37,6 +37,12 @@ data class SystemFilter(
 )
 
 object DefaultFilters {
+    // Logs and backups can be files the user wrote or wants; root dirs hold
+    // crash evidence. They stay available, but off until switched on.
+    private val SAFE_BY_DEFAULT = setOf(FilterKind.THUMBNAILS, FilterKind.TEMP_FILES, FilterKind.EMPTY_DIRECTORIES)
+
+    fun enabledByDefault(): List<SystemFilter> = all().filter { it.kind in SAFE_BY_DEFAULT }
+
 
     /** The filter set; toggleable in the UI, previewed before any deletion. */
     fun all(): List<SystemFilter> = listOf(

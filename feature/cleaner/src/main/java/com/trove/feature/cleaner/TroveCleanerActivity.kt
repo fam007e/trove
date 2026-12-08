@@ -65,7 +65,7 @@ class TroveCleanerActivity : AppCompatActivity() {
 
     private val systemScanner get() = SystemCleanerScanner(rootShell)
     private var junkItems: List<JunkItem> = emptyList()
-    private val enabledFilters = DefaultFilters.all().toMutableList()
+    private val enabledFilters = DefaultFilters.enabledByDefault().toMutableList()
 
     private val dupeScanner = DuplicateScanner()
     private var dupeGroups: List<DuplicateGroup> = emptyList()

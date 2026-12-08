@@ -41,7 +41,7 @@ object CorpseAreas {
             File(storageRoot, "Android/obb").absolutePath, false
         ),
         CorpseArea(
-            "android_media", "External app media (Android/media)",
+            "android_media", "External app media (Android/media) — may hold your photos",
             File(storageRoot, "Android/media").absolutePath, false
         ),
     )

@@ -145,4 +145,10 @@ class SystemCleanerTest {
             tmp.deleteRecursively()
         }
     }
+
+    @Test
+    fun `filters that can destroy user files are off by default`() {
+        val kinds = com.trove.feature.cleaner.systemcleaner.DefaultFilters.enabledByDefault().map { it.kind.name }
+        assertTrue("LOG_FILES" !in kinds && "BACKUP_FILES" !in kinds && "TOMBSTONES" !in kinds)
+    }
 }
