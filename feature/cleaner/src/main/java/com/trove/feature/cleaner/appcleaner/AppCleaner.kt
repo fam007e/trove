@@ -45,12 +45,6 @@ class AppCleaner(private val context: Context, private val shell: RootShell?) {
     /** FUSE-visible public app dir (non-root access path). */
     private fun publicAppDir(pkg: String) = File(File(extRoot, "Android/data"), pkg)
 
-    /** Real backing store of the public app dir (root access path, user 0). */
-    private fun mediaAppDir(pkg: String) = "/data/media/0/Android/data/$pkg"
-
-    private fun privateCacheDir(pkg: String) = "/data/data/$pkg/cache"
-    private fun privateCodeCacheDir(pkg: String) = "/data/data/$pkg/code_cache"
-
     suspend fun scan(includeSystemApps: Boolean): ScanResult {
         val notes = mutableListOf<String>()
         val targets = mutableListOf<AppCacheTarget>()
@@ -128,7 +122,7 @@ class AppCleaner(private val context: Context, private val shell: RootShell?) {
                 // su failures still surface through the root timeout/died
                 // exceptions.
                 val publicResult = try {
-                    val base = quoted(mediaAppDir(target.packageName))
+                    val base = quoted(CachePaths.mediaBase(target.packageName))
                     shell.exec(
                         "for d in cache code_cache; do p=$base/\$d; [ -d \"\$p\" ] && " +
                             "find \"\$p\" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; done; true"
@@ -144,7 +138,7 @@ class AppCleaner(private val context: Context, private val shell: RootShell?) {
                 }
 
                 val privateResult = try {
-                    val base = quoted(privateCacheDir(target.packageName))
+                    val base = quoted(CachePaths.privateBase(target.packageName))
                     shell.exec(
                         "for d in cache code_cache; do p=$base/\$d; [ -d \"\$p\" ] && " +
                             "find \"\$p\" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null; done; true"
@@ -159,7 +153,7 @@ class AppCleaner(private val context: Context, private val shell: RootShell?) {
                     failed.add("${target.packageName} (private): su exit ${privateResult.exitCode}")
                 }
 
-                freed += target.totalKnownBytes
+                if (ok) freed += target.totalKnownBytes
             } else {
                 try {
                     File(publicAppDir(target.packageName), "cache").let {
