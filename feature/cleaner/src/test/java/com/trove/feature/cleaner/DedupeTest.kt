@@ -169,7 +169,7 @@ class DedupeTest {
             val targets = group.files.filter { it.path != keep }
             assertEquals(1, targets.size)
 
-            val removed = DuplicateScanner().delete(targets)
+            val removed = DuplicateScanner().delete(result.groups, targets)
             assertEquals(1, removed)
             assertTrue(File(tmp, "orig.dat").exists())
             assertFalse(File(tmp, "sub/orig.dat").exists())

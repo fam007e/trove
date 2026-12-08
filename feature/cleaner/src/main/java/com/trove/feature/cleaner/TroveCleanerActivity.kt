@@ -571,7 +571,11 @@ class TroveCleanerActivity : AppCompatActivity() {
     private fun dupeKeepIndex(groupIdx: Int): Int =
         dupeKeepOverride.get(groupIdx, DuplicateRules.keepIndex(dupeGroups[groupIdx].files))
 
-    private fun renderDuplicates(list: ListView) {
+    /**
+     * [keptChecks] is the user's current selection as (group, file) pairs;
+     * null means "fresh scan, apply the suggestion".
+     */
+    private fun renderDuplicates(list: ListView, keptChecks: Set<Pair<Int, Int>>? = null) {
         val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
         val rows = mutableListOf<DupeRow>()
         val headers = mutableSetOf<Int>()
@@ -595,13 +599,19 @@ class TroveCleanerActivity : AppCompatActivity() {
         dupeRows = rows
         dupeHeaderPositions = headers
         list.adapter = DupeAdapter(rows)
-        // Pre-check every copy suggested for deletion; the keeper stays clean.
         rows.forEachIndexed { pos, row ->
-            if (row is DupeRow.FileRow && row.fileIdx != dupeKeepIndex(row.groupIdx)) {
-                list.setItemChecked(pos, true)
-            }
+            if (row !is DupeRow.FileRow) return@forEachIndexed
+            val checked = keptChecks?.contains(row.groupIdx to row.fileIdx)
+                ?: (row.fileIdx != dupeKeepIndex(row.groupIdx))
+            list.setItemChecked(pos, checked)
         }
     }
+
+    private fun checkedDupeKeys(list: ListView): Set<Pair<Int, Int>> =
+        dupeRows.indices.filter { list.isItemChecked(it) }
+            .mapNotNull { dupeRows[it] as? DupeRow.FileRow }
+            .map { it.groupIdx to it.fileIdx }
+            .toSet()
 
     /** Long-press on a copy: promote it to the group's keeper. */
     private fun showKeepPicker(position: Int) {
@@ -617,7 +627,11 @@ class TroveCleanerActivity : AppCompatActivity() {
                     )
                     .setPositiveButton("KEEP this one") { _, _ ->
                         dupeKeepOverride.put(row.groupIdx, row.fileIdx)
-                        renderDuplicates(list)
+                        // Only the group being edited changes; other choices stay.
+                        val others = checkedDupeKeys(list).filter { it.first != row.groupIdx }
+                        val thisGroup = dupeGroups[row.groupIdx].files.indices
+                            .filter { it != row.fileIdx }.map { row.groupIdx to it }
+                        renderDuplicates(list, (others + thisGroup).toSet())
                     }
                     .setNegativeButton("Cancel", null)
                     .show()
@@ -735,7 +749,7 @@ class TroveCleanerActivity : AppCompatActivity() {
             Module.DUPLICATES ->
                 "Permanently delete ${preview.count} duplicate file(s)" +
                     (if (preview.bytes > 0) " (${Formatter.formatFileSize(this, preview.bytes)})" else "") +
-                    " — the oldest copy in each group is kept"
+                    " — at least one copy in each group is kept"
             Module.CORPSES ->
                 "Permanently delete ${preview.count} corpse area(s) from app data dirs"
             Module.SYSTEM -> "Delete ${preview.count} item(s)"
@@ -780,7 +794,7 @@ class TroveCleanerActivity : AppCompatActivity() {
                     }
                     Module.DUPLICATES -> {
                         val targets = dupePending
-                        val removed = withContext(Dispatchers.IO) { dupeScanner.delete(targets) }
+                        val removed = withContext(Dispatchers.IO) { dupeScanner.delete(dupeGroups, targets) }
                         "Deleted $removed/${targets.size} duplicate files"
                     }
                 }
