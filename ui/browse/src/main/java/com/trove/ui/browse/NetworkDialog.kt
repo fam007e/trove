@@ -179,15 +179,28 @@ class NetworkDialog(
                     path = pathField.text.toString().trim()
                 )
                 Toast.makeText(context, "Connecting to ${spec.host}:${spec.port}…", Toast.LENGTH_SHORT).show()
+                val pins = com.trove.core.net.HostKeyPins(java.io.File(context.filesDir, "sftp_known_hosts"))
+                NetworkConnectionFactory.hostKeyPins = pins
                 scope.launch {
                     when (val res = NetworkConnectionFactory.connect(spec)) {
                         is com.trove.core.fs.Result.Success -> {
                             Prefs.addSavedConnection(spec)
                             onConnected(spec, res.value)
                         }
-                        is com.trove.core.fs.Result.Failure -> Toast.makeText(
-                            context, "Connect failed: ${res.exception.message}", Toast.LENGTH_LONG
-                        ).show()
+                        is com.trove.core.fs.Result.Failure -> {
+                            val error = res.exception
+                            if (error is com.trove.core.net.HostKeyChangedException) {
+                                AlertDialog.Builder(context)
+                                    .setTitle("Host key changed")
+                                    .setMessage("${error.message}\n\nSomeone may be intercepting the " +
+                                        "connection. Continue only if you know the server was reinstalled.")
+                                    .setPositiveButton("Forget old key") { _, _ -> pins.forget(error.host, error.port) }
+                                    .setNegativeButton("Cancel", null)
+                                    .show()
+                            } else {
+                                Toast.makeText(context, "Connect failed: ${error.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
                 }
             }

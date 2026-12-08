@@ -45,6 +45,9 @@ object NetworkConnectionFactory {
         val path: String
     )
 
+    /** Set by the UI before connecting. SFTP refuses to run without it. */
+    @Volatile var hostKeyPins: HostKeyPins? = null
+
     suspend fun connect(spec: ConnectionSpec): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             when (spec.protocol) {
@@ -91,9 +94,27 @@ object NetworkConnectionFactory {
 
     private fun connectSftp(spec: ConnectionSpec): Result<FileItem> {
         val ssh = net.schmizz.sshj.SSHClient()
-        ssh.addHostKeyVerifier(net.schmizz.sshj.transport.verification.PromiscuousVerifier())
+        val pins = hostKeyPins
+            ?: return Result.Failure(IllegalStateException("Host key store not configured"))
+        var changedTo: String? = null
+        ssh.addHostKeyVerifier(object : net.schmizz.sshj.transport.verification.HostKeyVerifier {
+            override fun verify(hostname: String, port: Int, key: java.security.PublicKey): Boolean {
+                val fingerprint = net.schmizz.sshj.common.SecurityUtils.getFingerprint(key)
+                val ok = pins.accept(spec.host, spec.port, fingerprint)
+                if (!ok) changedTo = fingerprint
+                return ok
+            }
+
+            override fun findExistingAlgorithms(hostname: String, port: Int): List<String> = emptyList()
+        })
         ssh.connectTimeout = TimeUnit.SECONDS.toMillis(10).toInt()
-        ssh.connect(spec.host, spec.port)
+        try {
+            ssh.connect(spec.host, spec.port)
+        } catch (e: java.io.IOException) {
+            // Checked before the password is sent.
+            changedTo?.let { return Result.Failure(HostKeyChangedException(spec.host, spec.port, it)) }
+            throw e
+        }
         ssh.authPassword(spec.user, spec.password)
         val sftp = ssh.newSFTPClient()
 
