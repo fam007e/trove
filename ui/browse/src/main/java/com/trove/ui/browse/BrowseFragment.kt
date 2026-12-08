@@ -627,7 +627,7 @@ class BrowseFragment : Fragment() {
             ctx.stopService(intent)
             Toast.makeText(ctx, "$label server stopped", Toast.LENGTH_SHORT).show()
         } else {
-            ctx.startService(intent)
+            ctx.startForegroundService(intent)
             showServerLogin(label)
         }
     }

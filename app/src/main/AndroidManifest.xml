@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 
     <application
         android:name="com.trove.app.AppImpl"
@@ -57,9 +59,9 @@
             </intent-filter>
         </service>
 
-        <service android:name="com.trove.server.ftp.FtpServerService" android:exported="false" />
-        <service android:name="com.trove.server.webdav.WebDavServerService" android:exported="false" />
-        <service android:name="com.trove.server.sftp.SftpServerService" android:exported="false" />
+        <service android:name="com.trove.server.ftp.FtpServerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name="com.trove.server.webdav.WebDavServerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name="com.trove.server.sftp.SftpServerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
 
         <!-- Receives the Shizuku binder; without it Shizuku.pingBinder() is always false. -->
         <provider

@@ -3,6 +3,7 @@ package com.trove.server.sftp
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import com.trove.core.fs.utils.ServerForeground
 import com.trove.core.crypto.auth.CredentialManager
 import com.trove.core.crypto.auth.ServerLogin
 import com.trove.core.fs.utils.NetworkUtils
@@ -19,6 +20,7 @@ class SftpServerService : Service() {
     private var sftpServerManager: SftpServerManager? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ServerForeground.enter(this, 2222, "SFTP server running")
         val port = intent?.getIntExtra("port", 2222) ?: 2222
         val rootPath = intent?.getStringExtra("rootPath") ?: "/sdcard"
 
@@ -30,7 +32,7 @@ class SftpServerService : Service() {
 
             startSftpServer(port, rootPath, credentialManager)
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startSftpServer(port: Int, rootPath: String, credentialManager: CredentialManager) {

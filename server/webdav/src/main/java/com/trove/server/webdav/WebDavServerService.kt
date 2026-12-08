@@ -3,6 +3,7 @@ package com.trove.server.webdav
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import com.trove.core.fs.utils.ServerForeground
 import android.util.Log
 import com.trove.core.crypto.auth.CredentialManager
 import com.trove.core.crypto.auth.ServerLogin
@@ -25,6 +26,7 @@ class WebDavServerService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ServerForeground.enter(this, 8080, "WebDAV server running")
         val port = intent?.getIntExtra("port", 8080) ?: 8080
         val rootPath = intent?.getStringExtra("rootPath") ?: "/sdcard"
         
@@ -32,7 +34,7 @@ class WebDavServerService : Service() {
             startWebDavServer(port, rootPath)
             running = true
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startWebDavServer(port: Int, rootPath: String) {
