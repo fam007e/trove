@@ -83,6 +83,18 @@ class RootShellTest {
     }
 
     @Test
+    fun `a slow command is reported as a timeout and the session recovers`() = runBlocking {
+        val shell = newShell()
+        try {
+            val error = runCatching { shell.exec("sleep 3", timeoutMs = 300) }.exceptionOrNull()
+            assertTrue(error is com.trove.feature.cleaner.core.RootShell.RootTimeoutException)
+            assertEquals("ok\n", shell.exec("echo ok").stdout)
+        } finally {
+            shell.close()
+        }
+    }
+
+    @Test
     fun `du listing round trip matches device output shape`() {
         val map = ShellProtocol.parseDuListing("4\t/data/data/com.a/cache\n0 /data/data/com.b/cache")
         assertEquals(4096L, map["/data/data/com.a/cache"])
