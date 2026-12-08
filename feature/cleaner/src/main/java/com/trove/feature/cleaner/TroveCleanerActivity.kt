@@ -51,13 +51,19 @@ class TroveCleanerActivity : AppCompatActivity() {
     private var rootStatus: RootShell.Status? = null
     private var busy = false
 
-    private val corpseScanner = CorpseScanner(shell)
+    /**
+     * The engines treat "shell != null" as "I have root", so they must only be
+     * handed the shell after su has actually been granted.
+     */
+    private val rootShell get() = shell.takeIf { rootStatus is RootShell.Status.Granted }
+
+    private val corpseScanner get() = CorpseScanner(rootShell)
     private var corpses: List<Corpse> = emptyList()
 
-    private val appCleaner = AppCleaner(this, shell)
+    private val appCleaner get() = AppCleaner(this, rootShell)
     private var cacheTargets: List<com.trove.feature.cleaner.appcleaner.AppCacheTarget> = emptyList()
 
-    private val systemScanner = SystemCleanerScanner(shell)
+    private val systemScanner get() = SystemCleanerScanner(rootShell)
     private var junkItems: List<JunkItem> = emptyList()
     private val enabledFilters = DefaultFilters.all().toMutableList()
 
@@ -478,6 +484,8 @@ class TroveCleanerActivity : AppCompatActivity() {
         summary.text = "Scanning…"
         lifecycleScope.launch {
             try {
+                // A scan tapped before the first probe finished must not assume "no root".
+                if (rootStatus == null) rootStatus = withContext(Dispatchers.IO) { shell.probe() }
                 when (module) {
                     Module.APPS -> {
                         val result = withContext(Dispatchers.IO) {
