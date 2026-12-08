@@ -39,6 +39,14 @@ class BrowseActivity : AppCompatActivity(),
 
     private val dualPaneState = DualPaneState()
 
+    // One permanent id per open tab, parallel to the pane's tab list. A position
+    // is not an identity: after closing tab 0, tab 1 would inherit its fragment.
+    private val paneTabIds = arrayOf(mutableListOf<Long>(), mutableListOf<Long>())
+    private var nextTabId = 0L
+
+    private fun fragmentTag(paneIndex: Int, position: Int): String =
+        "f${paneTabIds[paneIndex].getOrElse(position) { -1L }}"
+
     // Pane 0 (Primary)
     private lateinit var tabBar0: TroveTabBar
     private lateinit var viewPager0: ViewPager2
@@ -300,7 +308,7 @@ class BrowseActivity : AppCompatActivity(),
         onBackPressedDispatcher.addCallback(this) {
             val activeIndex = dualPaneState.activePaneIndex
             val activePager = if (activeIndex == 0) viewPager0 else viewPager1
-            val tag = "f${(activeIndex * 10000L) + activePager.currentItem}"
+            val tag = fragmentTag(activeIndex, activePager.currentItem)
             val currentFragment = supportFragmentManager.findFragmentByTag(tag) as? BrowseFragment
             if (currentFragment?.handleBackPressed() != true) {
                 if (activeIndex == 1) {
@@ -374,7 +382,7 @@ class BrowseActivity : AppCompatActivity(),
     private fun activePaneFragmentTag(): String {
         val activeIndex = dualPaneState.activePaneIndex
         val activePager = if (activeIndex == 0) viewPager0 else viewPager1
-        return "f${(activeIndex * 10000L) + activePager.currentItem}"
+        return fragmentTag(activeIndex, activePager.currentItem)
     }
 
     private fun openDrawer() {
@@ -475,6 +483,7 @@ class BrowseActivity : AppCompatActivity(),
                     return
                 }
                 tabList.removeAt(index)
+                paneTabIds[paneIndex].removeAt(index)
                 bar.removeTab(index)
                 pager.adapter?.notifyItemRemoved(index)
                 val target = index.coerceAtMost(tabList.size - 1)
@@ -484,10 +493,9 @@ class BrowseActivity : AppCompatActivity(),
             when (item.itemId) {
                 1 -> addNewTab(paneIndex, LocalFileItem(Environment.getExternalStorageDirectory()))
                 2 -> {
-                    val current = pager.currentItem
-                    for (i in tabList.indices.reversed()) {
-                        if (i != current) closeInPane(i)
-                    }
+                    // Reset: a single fresh tab at internal storage.
+                    addNewTab(paneIndex, LocalFileItem(Environment.getExternalStorageDirectory()))
+                    for (i in tabList.size - 2 downTo 0) closeInPane(i)
                 }
                 3 -> closeInPane(pager.currentItem)
                 4 -> {
@@ -575,6 +583,7 @@ class BrowseActivity : AppCompatActivity(),
         bar.onTabLongClickListener = { index ->
             if (tabList.size > 1) {
                 tabList.removeAt(index)
+                paneTabIds[paneIndex].removeAt(index)
                 bar.removeTab(index)
                 pager.adapter?.notifyItemRemoved(index)
                 val target = index.coerceAtMost(tabList.size - 1)
@@ -658,7 +667,7 @@ class BrowseActivity : AppCompatActivity(),
         val oppIndex = if (currentPaneIndex == 0) 1 else 0
         val oppPager = if (oppIndex == 0) viewPager0 else viewPager1
         val oppTabs = if (oppIndex == 0) pane0Tabs else pane1Tabs
-        val tag = "f${(oppIndex * 10000L) + oppPager.currentItem}"
+        val tag = fragmentTag(oppIndex, oppPager.currentItem)
         val frag = supportFragmentManager.findFragmentByTag(tag) as? BrowseFragment
         return frag?.activeDirectory ?: oppTabs.getOrNull(oppPager.currentItem)
     }
@@ -667,7 +676,7 @@ class BrowseActivity : AppCompatActivity(),
         if (!dualPaneState.isDualPane) return
         val oppIndex = if (currentPaneIndex == 0) 1 else 0
         val oppPager = if (oppIndex == 0) viewPager0 else viewPager1
-        val tag = "f${(oppIndex * 10000L) + oppPager.currentItem}"
+        val tag = fragmentTag(oppIndex, oppPager.currentItem)
         (supportFragmentManager.findFragmentByTag(tag) as? BrowseFragment)?.reload()
     }
 
@@ -683,6 +692,7 @@ class BrowseActivity : AppCompatActivity(),
         val pager = if (paneIndex == 0) viewPager0 else viewPager1
 
         tabList.add(root)
+        paneTabIds[paneIndex].add(nextTabId++)
         bar.addTab(label)
         pager.adapter?.notifyItemInserted(tabList.size - 1)
         pager.currentItem = tabList.size - 1
@@ -706,6 +716,7 @@ class BrowseActivity : AppCompatActivity(),
         val pager = if (paneIndex == 0) viewPager0 else viewPager1
 
         tabList.add(root)
+        paneTabIds[paneIndex].add(nextTabId++)
         val title = label ?: if (root.name.isEmpty()) "Root" else root.name
         bar.addTab(title)
         pager.adapter?.notifyItemInserted(tabList.size - 1)
@@ -838,7 +849,7 @@ class BrowseActivity : AppCompatActivity(),
         popup.setOnMenuItemClickListener { item ->
             val activeIndex = dualPaneState.activePaneIndex
             val activePager = if (activeIndex == 0) viewPager0 else viewPager1
-            val tag = "f${(activeIndex * 10000L) + activePager.currentItem}"
+            val tag = fragmentTag(activeIndex, activePager.currentItem)
             val fragment = supportFragmentManager.findFragmentByTag(tag) as? BrowseFragment
 
             when (item.itemId) {
@@ -875,10 +886,10 @@ class BrowseActivity : AppCompatActivity(),
     }
 
     private fun reloadAllPanes(action: BrowseFragment.MenuAction? = null) {
-        val f0 = supportFragmentManager.findFragmentByTag("f${viewPager0.currentItem}") as? BrowseFragment
+        val f0 = supportFragmentManager.findFragmentByTag(fragmentTag(0, viewPager0.currentItem)) as? BrowseFragment
         if (action != null) f0?.onMenuAction(action) else f0?.reload()
         if (dualPaneState.isDualPane) {
-            val f1 = supportFragmentManager.findFragmentByTag("f${10000 + viewPager1.currentItem}") as? BrowseFragment
+            val f1 = supportFragmentManager.findFragmentByTag(fragmentTag(1, viewPager1.currentItem)) as? BrowseFragment
             if (action != null) f1?.onMenuAction(action) else f1?.reload()
         }
     }
@@ -940,11 +951,9 @@ class BrowseActivity : AppCompatActivity(),
         private val tabList: MutableList<FileItem>
     ) : FragmentStateAdapter(activity) {
         override fun getItemCount(): Int = tabList.size
-        override fun getItemId(position: Int): Long = (paneIndex * 10000L) + position
-        override fun containsItem(itemId: Long): Boolean {
-            val pos = (itemId - (paneIndex * 10000L)).toInt()
-            return pos in tabList.indices
-        }
+        override fun getItemId(position: Int): Long = paneTabIds[paneIndex][position]
+        override fun containsItem(itemId: Long): Boolean = itemId in paneTabIds[paneIndex]
+
         override fun createFragment(position: Int): Fragment {
             val root = tabList[position]
             return if (root.path == TroveHomeFragment.HOME_PATH) {
