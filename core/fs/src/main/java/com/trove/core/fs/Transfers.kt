@@ -21,6 +21,28 @@ fun isSameOrDescendant(source: FileItem, destDir: FileItem): Boolean {
 }
 
 /**
+ * Marks backends whose connection carries one transfer at a time (FTP), so a
+ * copy within the same backend cannot read and write simultaneously.
+ */
+interface SingleTransferBackend
+
+private suspend fun copyBytes(source: FileItem, target: FileItem) {
+    if (source is SingleTransferBackend && target is SingleTransferBackend) {
+        val staging = File.createTempFile("trove-copy", null)
+        try {
+            source.openInputStream().getOrThrow().use { i -> staging.outputStream().use { i.copyTo(it) } }
+            target.openOutputStream(false).getOrThrow().use { o -> staging.inputStream().use { it.copyTo(o) } }
+        } finally {
+            staging.delete()
+        }
+    } else {
+        source.openInputStream().getOrThrow().use { input ->
+            target.openOutputStream(false).getOrThrow().use { output -> input.copyTo(output) }
+        }
+    }
+}
+
+/**
  * Copies [source] (file or tree) to a NEW entry called [name] inside [destDir].
  * Works across any two backends and removes its own partial output on failure.
  * Local storage refuses an existing name; some remote backends replace it on
@@ -40,9 +62,7 @@ suspend fun copyInto(source: FileItem, destDir: FileItem, name: String = source.
             if (source.isDirectory) {
                 copyChildren(source, target)
             } else {
-                source.openInputStream().getOrThrow().use { input ->
-                    target.openOutputStream(false).getOrThrow().use { output -> input.copyTo(output) }
-                }
+                copyBytes(source, target)
             }
             null
         } catch (e: Exception) {
