@@ -47,4 +47,28 @@ class TransferSafetyTest {
         assertTrue(LocalFileItem(src).copyTo(LocalFileItem(dest)) is Result.Success)
         assertEquals("data", File(dest, "src/sub/a.txt").readText())
     }
+
+    @Test
+    fun moveAndRenameNeverOverwrite() = runBlocking {
+        val dir = tempDir()
+        val a = File(dir, "a.txt").apply { writeText("A") }
+        val b = File(dir, "b.txt").apply { writeText("B") }
+        assertTrue(LocalFileItem(a).rename("b.txt") is Result.Failure)
+        val other = File(dir, "other").apply { mkdir() }
+        File(other, "a.txt").writeText("keep")
+        assertTrue(LocalFileItem(a).moveTo(LocalFileItem(other), "a.txt") is Result.Failure)
+        assertEquals("A", a.readText())
+        assertEquals("B", b.readText())
+        assertEquals("keep", File(other, "a.txt").readText())
+    }
+
+    @Test
+    fun clashingTransferKeepsBoth() = runBlocking {
+        val dir = tempDir()
+        val a = File(dir, "a.txt").apply { writeText("A") }
+        assertTrue(transferKeepingBoth(LocalFileItem(a), LocalFileItem(dir), move = false) is Result.Success)
+        assertEquals("A", File(dir, "a (1).txt").readText())
+        assertTrue(transferKeepingBoth(LocalFileItem(a), LocalFileItem(dir), move = true) is Result.Success)
+        assertTrue(a.exists())
+    }
 }

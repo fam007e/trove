@@ -927,8 +927,7 @@ class BrowseFragment : Fragment() {
             var failed = 0
             withContext(kotlinx.coroutines.Dispatchers.IO) {
                 items.forEach { item ->
-                    val res = if (move) item.moveTo(destDir, item.name)
-                    else item.copyTo(destDir)
+                    val res = com.trove.core.fs.transferKeepingBoth(item, destDir, move)
                     if (res is Result.Success) ok++ else failed++
                 }
             }
@@ -1211,7 +1210,11 @@ class BrowseFragment : Fragment() {
                     if (original != null) {
                         val parent = java.io.File(original).parentFile
                         if (parent != null && parent.exists()) {
-                            val res = item.moveTo(LocalFileItem(parent), item.name)
+                            // Restore under the original name, not the de-duplicated trash name.
+                            val res = com.trove.core.fs.transferKeepingBoth(
+                                item, LocalFileItem(parent), move = true,
+                                wanted = java.io.File(original).name
+                            )
                             if (res is Result.Success) ok++ else failed++
                         } else failed++
                     } else failed++

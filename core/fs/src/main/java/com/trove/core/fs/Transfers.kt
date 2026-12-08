@@ -61,3 +61,36 @@ private suspend fun copyChildren(source: FileItem, target: FileItem) {
         copyInto(child, target).getOrThrow()
     }
 }
+
+/** "photo.jpg" -> "photo (1).jpg" until nothing in [dir] has that name. */
+suspend fun freeName(dir: FileItem, wanted: String): String {
+    if (dir.findChild(wanted) !is Result.Success) return wanted
+    val dot = wanted.lastIndexOf('.').takeIf { it > 0 } ?: wanted.length
+    var n = 1
+    while (true) {
+        val candidate = "${wanted.substring(0, dot)} ($n)${wanted.substring(dot)}"
+        if (dir.findChild(candidate) !is Result.Success) return candidate
+        n++
+    }
+}
+
+/** User-facing copy/move: on a name clash both entries are kept. */
+suspend fun transferKeepingBoth(
+    source: FileItem,
+    destDir: FileItem,
+    move: Boolean,
+    wanted: String = source.name
+): Result<FileItem> {
+    // Moving an entry to where it already is must not create "name (1)".
+    if (move && source::class == destDir::class && source.getParent().getOrNull()?.path == destDir.path &&
+        source.name == wanted
+    ) {
+        return Result.Success(source)
+    }
+    val name = freeName(destDir, wanted)
+    return when {
+        !move -> copyInto(source, destDir, name)
+        source::class == destDir::class -> source.moveTo(destDir, name)
+        else -> copyInto(source, destDir, name).flatMap { copied -> source.delete().map { copied } }
+    }
+}

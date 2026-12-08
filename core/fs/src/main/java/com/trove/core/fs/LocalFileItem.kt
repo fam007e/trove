@@ -124,7 +124,9 @@ class LocalFileItem(private val file: File) : FileItem {
     override suspend fun rename(newName: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             val dest = File(file.parentFile, newName)
-            if (file.renameTo(dest)) {
+            if (isOccupied(dest)) {
+                Result.Failure(IOException("$newName already exists"))
+            } else if (file.renameTo(dest)) {
                 Result.Success(LocalFileItem(dest))
             } else {
                 Result.Failure(IOException("Failed to rename file"))
@@ -146,6 +148,10 @@ class LocalFileItem(private val file: File) : FileItem {
             if (destFile.canonicalPath == file.canonicalPath) {
                 return@withContext Result.Success(this@LocalFileItem)
             }
+            // renameTo() replaces an existing file without a word, so look first.
+            if (isOccupied(destFile)) {
+                return@withContext Result.Failure(IOException("$newName already exists"))
+            }
             if (file.renameTo(destFile)) {
                 return@withContext Result.Success(LocalFileItem(destFile))
             }
@@ -153,6 +159,14 @@ class LocalFileItem(private val file: File) : FileItem {
         // Different volume or backend: copy first, delete the source only on success.
         copyInto(this@LocalFileItem, destDir, newName).flatMap { copied -> delete().map { copied } }
     }
+
+    /** A different entry already sits at [target]. A case-only rename is not one. */
+    private fun isOccupied(target: File): Boolean =
+        target.exists() && !(
+            target.parentFile?.canonicalPath == file.parentFile?.canonicalPath &&
+                target.name.equals(file.name, ignoreCase = true) &&
+                java.nio.file.Files.isSameFile(target.toPath(), file.toPath())
+            )
 
     override suspend fun findChild(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
