@@ -950,8 +950,8 @@ class BrowseFragment : Fragment() {
         move: Boolean,
         onComplete: (() -> Unit)? = null
     ) {
-        val ctx = context ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
+        val ctx = context?.applicationContext ?: return
+        FileOperations.scope.launch {
             var ok = 0
             var failed = 0
             withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -960,9 +960,12 @@ class BrowseFragment : Fragment() {
                     if (res is Result.Success) ok++ else failed++
                 }
             }
-            adapter.clearSelection()
-            reload()
-            onComplete?.invoke()
+            // The screen that started this may be gone by now.
+            if (view != null) {
+                adapter.clearSelection()
+                reload()
+            }
+            if (view != null) onComplete?.invoke()
             val verb = if (move) "Moved" else "Copied"
             Toast.makeText(
                 ctx,
@@ -1179,8 +1182,8 @@ class BrowseFragment : Fragment() {
         currentDirectory?.path?.startsWith(trashDir().path) == true
 
     private fun moveToTrash(items: List<FileItem>, onDone: () -> Unit) {
-        val ctx = context ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
+        val ctx = context?.applicationContext ?: return
+        FileOperations.scope.launch {
             val trash = withContext(Dispatchers.IO) {
                 val f = java.io.File(trashDir().path)
                 if (!f.exists()) f.mkdirs()
@@ -1188,7 +1191,6 @@ class BrowseFragment : Fragment() {
             }
             var ok = 0
             var failed = 0
-            val indexLines = mutableListOf<String>()
             withContext(Dispatchers.IO) {
                 items.forEach { item ->
                     var trashName = item.name
@@ -1200,15 +1202,13 @@ class BrowseFragment : Fragment() {
                     val res = item.moveTo(trash, trashName)
                     if (res is Result.Success) {
                         ok++
-                        indexLines += "$trashName|${item.path}"
+                        // Record each item at once, so an interrupted run stays restorable.
+                        java.io.File(trash.path, ".trove_trash_index.txt")
+                            .appendText("$trashName|${item.path}\n")
                     } else failed++
                 }
-                if (indexLines.isNotEmpty()) {
-                    val indexFile = java.io.File(java.io.File(trash.path), ".trove_trash_index.txt")
-                    indexFile.appendText(indexLines.joinToString("\n", postfix = "\n"))
-                }
             }
-            onDone()
+            if (view != null) onDone()
             Toast.makeText(ctx, "$ok moved to Recycle bin" + if (failed > 0) " · $failed failed" else "", Toast.LENGTH_LONG).show()
         }
     }
@@ -1220,8 +1220,8 @@ class BrowseFragment : Fragment() {
     private fun restoreSelection() {
         val items = selectedList()
         if (items.isEmpty()) return
-        val ctx = context ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
+        val ctx = context?.applicationContext ?: return
+        FileOperations.scope.launch {
             val index = withContext(Dispatchers.IO) {
                 try {
                     java.io.File(java.io.File(trashDir().path), ".trove_trash_index.txt")
@@ -1249,8 +1249,11 @@ class BrowseFragment : Fragment() {
                     } else failed++
                 }
             }
-            adapter.clearSelection()
-            reload()
+            // The screen that started this may be gone by now.
+            if (view != null) {
+                adapter.clearSelection()
+                reload()
+            }
             Toast.makeText(ctx, "Restored $ok" + if (failed > 0) " · $failed failed" else "", Toast.LENGTH_LONG).show()
         }
     }
