@@ -119,7 +119,7 @@ class NetworkDialog(
         box.addView(label("Path / share"))
         box.addView(pathField)
 
-        val saved = Prefs.savedConnections().toList()
+        val saved = Prefs.savedConnections()
         if (saved.isNotEmpty()) {
             box.addView(label("Saved connections"))
             val savedList = ListView(context)
@@ -129,20 +129,20 @@ class NetworkDialog(
                 override fun getItemId(position: Int): Long = position.toLong()
                 override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup): View {
                     val tv = (convertView as? TextView) ?: TextView(context)
-                    tv.text = saved[position].split("|").take(4).joinToString("  ·  ")
+                    tv.text = with(saved[position]) { listOf(protocol, host, port, user).joinToString("  ·  ") }
                     tv.setPadding(8, 16, 8, 16)
                     return tv
                 }
             }
             savedList.setOnItemClickListener { _, _, p, _ ->
-                val parts = saved[p].split("|")
-                val protoIdx = protocols.indexOfFirst { it.name == parts[0] }.coerceAtLeast(0)
+                val entry = saved[p]
+                val protoIdx = protocols.indexOfFirst { it.name == entry.protocol }.coerceAtLeast(0)
                 typeSpinner.setSelection(protoIdx)
-                hostField.setText(parts[1])
-                portField.setText(parts[2])
-                userField.setText(parts[3])
-                passField.setText(parts[4])
-                pathField.setText(parts.getOrElse(5) { "" })
+                hostField.setText(entry.host)
+                portField.setText(entry.port)
+                userField.setText(entry.user)
+                passField.setText(entry.password)
+                pathField.setText(entry.path)
             }
             box.addView(savedList, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,

@@ -1,5 +1,6 @@
 package com.trove.ui.browse
 
+import com.trove.core.crypto.keystore.RawKeystoreVault
 import android.content.Context
 import android.content.SharedPreferences
 
@@ -54,13 +55,25 @@ object Prefs {
     }
 
     /** Saved network connections as "PROTOCOL|host|port|user|password|path". */
-    fun savedConnections(): Set<String> =
-        prefs.getStringSet("saved_connections", emptySet()) ?: emptySet()
+    private val connectionCodec = SavedConnections(
+        seal = { RawKeystoreVault.encryptBase64(it.toByteArray(Charsets.UTF_8)) },
+        open = { RawKeystoreVault.decryptBase64(it)?.toString(Charsets.UTF_8) }
+    )
+
+    fun savedConnections(): List<SavedConnections.Entry> {
+        val lines = prefs.getStringSet("saved_connections", emptySet()) ?: emptySet()
+        // Rewrite plaintext passwords left by earlier versions as soon as they are seen.
+        if (lines.any { it.split("|").getOrElse(4) { "" }.let { p -> p.isNotEmpty() && !p.startsWith("enc:") } }) {
+            prefs.edit().putStringSet("saved_connections", connectionCodec.upsert(lines, null)).apply()
+        }
+        return lines.mapNotNull(connectionCodec::decode)
+    }
 
     fun addSavedConnection(spec: com.trove.core.net.NetworkConnectionFactory.ConnectionSpec) {
-        val entry = "${spec.protocol.name}|${spec.host}|${spec.port}|${spec.user}|${spec.password}|${spec.path}"
-        val set = savedConnections().toMutableSet()
-        set += entry
-        prefs.edit().putStringSet("saved_connections", set).apply()
+        val lines = prefs.getStringSet("saved_connections", emptySet()) ?: emptySet()
+        val entry = SavedConnections.Entry(
+            spec.protocol.name, spec.host, spec.port.toString(), spec.user, spec.password, spec.path
+        )
+        prefs.edit().putStringSet("saved_connections", connectionCodec.upsert(lines, entry)).apply()
     }
 }
