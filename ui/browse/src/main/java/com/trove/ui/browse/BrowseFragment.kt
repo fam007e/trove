@@ -628,9 +628,38 @@ class BrowseFragment : Fragment() {
             Toast.makeText(ctx, "$label server stopped", Toast.LENGTH_SHORT).show()
         } else {
             ctx.startService(intent)
-            Toast.makeText(ctx, "$label server starting…", Toast.LENGTH_SHORT).show()
+            showServerLogin(label)
         }
     }
+
+    private fun showServerLogin(label: String) {
+        val ctx = context ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val login = withContext(Dispatchers.IO) {
+                com.trove.core.crypto.auth.ServerLogin.getOrCreate(ctx)
+            }
+            val (scheme, port) = when (label) {
+                "FTP" -> "ftp" to 2121
+                "SFTP" -> "sftp" to 2222
+                else -> "http" to 8080
+            }
+            val host = withContext(Dispatchers.IO) { localIpv4() } ?: "<device IP>"
+            AlertDialog.Builder(ctx)
+                .setTitle("$label server")
+                .setMessage("$scheme://$host:$port\nUser: ${login.user}\nPassword: ${login.password}" +
+                    if (scheme == "sftp") "" else "\n\nNot encrypted. Use only on a network you trust.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+    }
+
+    private fun localIpv4(): String? = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .firstOrNull { it is java.net.Inet4Address }
+            ?.hostAddress
+    }.getOrNull()
 
     private fun showNewFolderDialog() {
         val ctx = context ?: return

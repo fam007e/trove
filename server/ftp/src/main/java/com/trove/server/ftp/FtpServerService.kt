@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import com.trove.core.crypto.auth.CredentialManager
+import com.trove.core.crypto.auth.ServerLogin
 import com.trove.core.fs.LocalFileItem
 import com.trove.core.fs.utils.NetworkUtils
 import kotlinx.coroutines.CoroutineScope
@@ -29,12 +30,7 @@ class FtpServerService : Service() {
             val credentialManager = CredentialManager(this)
             
             // If first run or setup requested, initialize default/provided creds
-            if (credentialManager.getAllCredentials().isEmpty()) {
-                val user = intent?.getStringExtra("user") ?: "admin"
-                val passHash = intent?.getStringExtra("pass_hash") 
-                    ?: "\$2a\$10\$fy32JLXsrBesOAo.8Pa0DeamFvYJl2.7.1Lp0STVpgH1arVg1DAyW"
-                credentialManager.storeHash(user, passHash)
-            }
+            ServerLogin.getOrCreate(this)
             
             startServer(port, rootPath, credentialManager.getAllCredentials())
         }

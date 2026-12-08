@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.IBinder
 import android.util.Log
 import com.trove.core.crypto.auth.CredentialManager
+import com.trove.core.crypto.auth.ServerLogin
 import com.trove.core.fs.LocalFileItem
 import com.trove.core.fs.utils.NetworkUtils
 import io.ktor.http.*
@@ -35,6 +36,7 @@ class WebDavServerService : Service() {
     }
 
     private fun startWebDavServer(port: Int, rootPath: String) {
+        ServerLogin.getOrCreate(this)
         val credentialManager = CredentialManager(this)
         val rootFile = LocalFileItem(File(rootPath))
         server = embeddedServer(Netty, port = port, host = "0.0.0.0") {
