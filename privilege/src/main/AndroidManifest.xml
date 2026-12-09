@@ -1,15 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
-        <!-- 
-             PEDAGOGICAL NOTE:
-             We mark this service as exported="false" because it should only be 
-             accessible to the Trove application via Shizuku/Binder. 
-             Setting exported="false" is the first line of defense; 
-             the UID check in the service implementation is the second.
-        -->
-        <service 
-            android:name="com.trove.privilege.TrovePrivilegedService"
-            android:exported="false" />
-    </application>
+    <!--
+         TrovePrivilegedService is deliberately NOT declared here. It is a Shizuku
+         user service: a Binder stub that Shizuku starts in its own process by class
+         name (see BrowseActivity), not an android.app.Service. Declaring it as a
+         <service> made lint fail (Instantiatable) and could never work, because the
+         system would need a no-argument android.app.Service to start. Access is
+         protected by Shizuku and the uid check inside the service.
+    -->
+    <application />
 </manifest>

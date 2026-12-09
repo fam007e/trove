@@ -87,7 +87,7 @@ object VaultDialog {
         if (biometricReady) {
             builder.setNeutralButton("Biometrics") { _, _ ->
                 scope.launch {
-                    when (val r = VaultBiometrics.unlock(activity, directory, knownId!!)) {
+                    when (val r = VaultBiometrics.unlock(activity, directory, knownId)) {
                         is Result.Success -> onUnlocked(r.value)
                         is Result.Failure -> toast(context, "Vault: ${r.exception.message}")
                     }
