@@ -623,9 +623,9 @@ class BrowseFragment : Fragment() {
     }
 
     private fun openVault() {
-        val ctx = context ?: return
+        val act = activity ?: return
         val directory = currentDirectory ?: return
-        VaultDialog.show(ctx, viewLifecycleOwner.lifecycleScope, directory) { vault ->
+        VaultDialog.show(act, viewLifecycleOwner.lifecycleScope, directory) { vault ->
             addTabToActivity(vault, "🔒 ${vault.name}")
         }
     }

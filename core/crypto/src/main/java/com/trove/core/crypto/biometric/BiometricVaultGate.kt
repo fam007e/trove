@@ -63,6 +63,13 @@ object BiometricVaultGate {
         return keyGenerator.generateKey()
     }
 
+    /** Removes the biometric key, e.g. after the fingerprint set changed and it became unusable. */
+    @Synchronized
+    fun deleteBiometricKey() {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        if (keyStore.containsAlias(BIOMETRIC_KEY_ALIAS)) keyStore.deleteEntry(BIOMETRIC_KEY_ALIAS)
+    }
+
     fun createEncryptCryptoObject(): BiometricPrompt.CryptoObject {
         val key = getOrCreateBiometricKey()
         val cipher = Cipher.getInstance(VaultConstants.AES_GCM_NO_PADDING).apply {

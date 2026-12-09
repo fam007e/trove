@@ -6,6 +6,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.fragment.app.FragmentActivity
 import com.trove.core.crypto.VaultManager
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.Result
@@ -18,7 +19,8 @@ import kotlinx.coroutines.withContext
 object VaultDialog {
     private const val MIN_LENGTH = 8
 
-    fun show(context: Context, scope: CoroutineScope, directory: FileItem, onUnlocked: (FileItem) -> Unit) {
+    fun show(activity: FragmentActivity, scope: CoroutineScope, directory: FileItem, onUnlocked: (FileItem) -> Unit) {
+        val context: Context = activity
         scope.launch {
             val files = withContext(Dispatchers.IO) { directory.listFiles() }.getOrNull() ?: return@launch
             val exists = files.any { it.name == VaultManager.VAULT_META_FILE }
@@ -27,14 +29,17 @@ object VaultDialog {
                 toast(context, "Create a vault inside a new, empty folder, then copy files into it")
                 return@launch
             }
-            prompt(context, scope, directory, exists, onUnlocked)
+            // Null when the vault does not exist yet; biometrics are offered after it is created.
+            val id = if (exists) withContext(Dispatchers.IO) { VaultManager.vaultId(directory) }.getOrNull() else null
+            prompt(activity, scope, directory, exists, id, onUnlocked)
         }
     }
 
     private fun prompt(
-        context: Context, scope: CoroutineScope, directory: FileItem,
-        exists: Boolean, onUnlocked: (FileItem) -> Unit
+        activity: FragmentActivity, scope: CoroutineScope, directory: FileItem,
+        exists: Boolean, knownId: String?, onUnlocked: (FileItem) -> Unit
     ) {
+        val context: Context = activity
         fun field(label: String) = EditText(context).apply {
             hint = label
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -47,7 +52,9 @@ object VaultDialog {
             addView(first)
             if (!exists) addView(second)
         }
-        AlertDialog.Builder(context)
+        val biometricReady = knownId != null && VaultBiometrics.available(context) &&
+            VaultBiometrics.isEnrolled(context, knownId)
+        val builder = AlertDialog.Builder(context)
             .setTitle(if (exists) "Unlock vault" else "Create vault")
             .setMessage(
                 if (exists) null
@@ -68,13 +75,55 @@ object VaultDialog {
                         else VaultManager.createVault(directory, passphrase)
                     }
                     when (result) {
-                        is Result.Success -> onUnlocked(result.value)
+                        is Result.Success -> {
+                            onUnlocked(result.value)
+                            offerBiometrics(activity, scope, directory, passphrase, knownId)
+                        }
                         is Result.Failure -> toast(context, "Vault: ${result.exception.message}")
                     }
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+        if (biometricReady) {
+            builder.setNeutralButton("Biometrics") { _, _ ->
+                scope.launch {
+                    when (val r = VaultBiometrics.unlock(activity, directory, knownId!!)) {
+                        is Result.Success -> onUnlocked(r.value)
+                        is Result.Failure -> toast(context, "Vault: ${r.exception.message}")
+                    }
+                }
+            }
+        }
+        builder.show()
+    }
+
+    /** After a passphrase unlock or create: once, offer to skip the passphrase next time. */
+    private fun offerBiometrics(
+        activity: FragmentActivity, scope: CoroutineScope, directory: FileItem,
+        passphrase: String, knownId: String?
+    ) {
+        if (!VaultBiometrics.available(activity)) return
+        scope.launch {
+            val id = knownId ?: withContext(Dispatchers.IO) { VaultManager.vaultId(directory) }.getOrNull() ?: return@launch
+            if (VaultBiometrics.isEnrolled(activity, id)) return@launch
+            AlertDialog.Builder(activity)
+                .setTitle("Unlock with biometrics?")
+                .setMessage("Next time you can open this vault with your fingerprint or face. The passphrase keeps working.")
+                .setPositiveButton("Enable") { _, _ ->
+                    scope.launch {
+                        val key = withContext(Dispatchers.Default) { VaultManager.deriveKey(directory, passphrase) }
+                        when (key) {
+                            is Result.Failure -> toast(activity, "Biometrics: ${key.exception.message}")
+                            is Result.Success -> when (val r = VaultBiometrics.enroll(activity, id, key.value)) {
+                                is Result.Success -> toast(activity, "Biometric unlock enabled")
+                                is Result.Failure -> toast(activity, "Biometrics not enabled: ${r.exception.message}")
+                            }
+                        }
+                    }
+                }
+                .setNegativeButton("Not now", null)
+                .show()
+        }
     }
 
     private fun toast(context: Context, text: String) =

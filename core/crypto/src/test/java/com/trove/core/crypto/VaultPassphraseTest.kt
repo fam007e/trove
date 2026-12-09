@@ -4,6 +4,7 @@ import com.trove.core.fs.LocalFileItem
 import com.trove.core.fs.Result
 import com.trove.core.fs.copyInto
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -33,5 +34,41 @@ class VaultPassphraseTest {
         stored.moveTo(LocalFileItem(outside), "note.txt").getOrThrow()
         assertTrue(File(outside, "note.txt").readText() == "top secret")
         assertTrue(!File(vaultDir, "sub/note.txt").exists())
+    }
+}
+
+class VaultKeyUnlockTest {
+    private fun newVault() = LocalFileItem(Files.createTempDirectory("vault").toFile())
+
+    @Test
+    fun theDerivedKeyUnlocksWithoutThePassphrase() = runBlocking {
+        val dir = newVault()
+        VaultManager.createVault(dir, "correct horse").getOrThrow()
+        // What the biometric flow stores and later restores: the raw key bytes.
+        val salt = TrveHeader.read(File(dir.path, VaultManager.VAULT_META_FILE).inputStream()).salt
+        val raw = KeyDerivation.deriveKey("correct horse", salt).encoded
+        val restored = javax.crypto.spec.SecretKeySpec(raw, "AES")
+        assertTrue(VaultManager.unlockWithKey(dir, restored) is Result.Success)
+    }
+
+    @Test
+    fun aWrongKeyIsRefused() = runBlocking {
+        val dir = newVault()
+        VaultManager.createVault(dir, "correct horse").getOrThrow()
+        val wrong = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES")
+        assertTrue(VaultManager.unlockWithKey(dir, wrong) is Result.Failure)
+    }
+
+    @Test
+    fun vaultIdIsStableAndDiffersBetweenVaults() = runBlocking {
+        val a = newVault()
+        val b = newVault()
+        VaultManager.createVault(a, "pw").getOrThrow()
+        VaultManager.createVault(b, "pw").getOrThrow()
+        val idA = VaultManager.vaultId(a).getOrThrow()
+        assertEquals(16, idA.length)
+        assertEquals(idA, VaultManager.vaultId(a).getOrThrow())
+        assertTrue(idA != VaultManager.vaultId(b).getOrThrow())
+        assertTrue(VaultManager.vaultId(newVault()) is Result.Failure)
     }
 }
