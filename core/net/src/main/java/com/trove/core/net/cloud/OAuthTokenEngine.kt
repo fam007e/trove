@@ -40,6 +40,9 @@ class OAuthTokenEngine(
     var tokens: OAuthTokens? = null
         private set
 
+    /** Called after a code exchange or refresh so the caller can persist. */
+    var onTokens: ((OAuthTokens) -> Unit)? = null
+
     /**
      * Step 1: Build the authorization URL the user will open in a browser.
      * Generates a fresh PKCE code verifier and stores it for step 3.
@@ -54,7 +57,9 @@ class OAuthTokenEngine(
             append("?response_type=code")
             append("&client_id=").append(urlEncode(config.clientId))
             append("&redirect_uri=").append(urlEncode(config.redirectUri))
-            append("&scope=").append(urlEncode(config.scopes))
+            if (config.scopes.isNotEmpty()) append("&scope=").append(urlEncode(config.scopes))
+            // Dropbox's way of asking for a refresh token.
+            if (config.name == "Dropbox") append("&token_access_type=offline")
             append("&code_challenge=").append(urlEncode(challenge))
             append("&code_challenge_method=S256")
             append("&access_type=offline")  // Request refresh token (Google-specific, harmless elsewhere)
@@ -106,6 +111,7 @@ class OAuthTokenEngine(
                 scope = if (json.has("scope")) json.getString("scope") else null
             )
             tokens = oauthTokens
+            onTokens?.invoke(oauthTokens)
             pendingVerifier = null
             Result.success(oauthTokens)
         } catch (e: Exception) {
@@ -156,6 +162,7 @@ class OAuthTokenEngine(
                 scope = if (json.has("scope")) json.getString("scope") else null
             )
             tokens = refreshed
+            onTokens?.invoke(refreshed)
             Result.success(refreshed)
         } catch (e: Exception) {
             Result.failure(e)

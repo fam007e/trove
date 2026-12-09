@@ -63,6 +63,17 @@
         <service android:name="com.trove.server.webdav.WebDavServerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name="com.trove.server.sftp.SftpServerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
 
+        <activity
+            android:name="com.trove.ui.browse.CloudAuthActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.trove.app" />
+            </intent-filter>
+        </activity>
+
         <!-- Receives the Shizuku binder; without it Shizuku.pingBinder() is always false. -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

@@ -92,7 +92,7 @@ class NetworkDialog(
                         hostField.visibility = View.GONE
                         portField.visibility = View.GONE
                         userField.visibility = View.VISIBLE
-                        userField.hint = "OAuth Client ID (optional)"
+                        userField.hint = "OAuth client ID (register your own)"
                         passField.visibility = View.GONE
                         pathField.visibility = View.GONE
                     }
@@ -178,11 +178,26 @@ class NetworkDialog(
                     password = passField.text.toString(),
                     path = pathField.text.toString().trim()
                 )
+                val oauth = if (!CloudSignIn.isOAuth(protocol)) null else {
+                    if (spec.user.isEmpty()) {
+                        Toast.makeText(context, "A client ID is required", Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
+                    }
+                    Prefs.addSavedConnection(spec)
+                    // null: the browser is open; the user connects again afterwards.
+                    CloudSignIn.engineOrSignIn(context, protocol, spec.user) ?: return@setPositiveButton
+                }
                 Toast.makeText(context, "Connecting to ${spec.host}:${spec.port}…", Toast.LENGTH_SHORT).show()
                 val pins = com.trove.core.net.HostKeyPins(java.io.File(context.filesDir, "sftp_known_hosts"))
                 NetworkConnectionFactory.hostKeyPins = pins
                 scope.launch {
-                    when (val res = NetworkConnectionFactory.connect(spec)) {
+                    // A revoked or unrefreshable token: forget it and sign in again.
+                    if (oauth != null && oauth.getValidAccessToken() == null) {
+                        CloudSignIn.signOut(context, protocol, spec.user)
+                        CloudSignIn.engineOrSignIn(context, protocol, spec.user)
+                        return@launch
+                    }
+                    when (val res = NetworkConnectionFactory.connect(spec, oauth)) {
                         is com.trove.core.fs.Result.Success -> {
                             Prefs.addSavedConnection(spec)
                             onConnected(spec, res.value)

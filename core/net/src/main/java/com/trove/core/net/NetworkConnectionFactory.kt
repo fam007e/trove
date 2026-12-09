@@ -2,7 +2,6 @@ package com.trove.core.net
 
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.Result
-import com.trove.core.net.cloud.CloudProviders
 import com.trove.core.net.cloud.DropboxFileItem
 import com.trove.core.net.cloud.GoogleDriveFileItem
 import com.trove.core.net.cloud.MediaFireFileItem
@@ -48,7 +47,7 @@ object NetworkConnectionFactory {
     /** Set by the UI before connecting. SFTP refuses to run without it. */
     @Volatile var hostKeyPins: HostKeyPins? = null
 
-    suspend fun connect(spec: ConnectionSpec): Result<FileItem> = withContext(Dispatchers.IO) {
+    suspend fun connect(spec: ConnectionSpec, oauth: OAuthTokenEngine? = null): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             when (spec.protocol) {
                 Protocol.FTP -> connectFtp(spec)
@@ -57,17 +56,19 @@ object NetworkConnectionFactory {
                 Protocol.WEBDAV -> connectWebDav(spec)
                 Protocol.MEDIAFIRE -> MediaFireFileItem.authenticate(spec.user, spec.password)
                 Protocol.TERABOX -> Result.Success(TeraBoxFileItem.root(spec.password.ifEmpty { spec.user }))
-                Protocol.GOOGLE_DRIVE -> {
-                    val engine = OAuthTokenEngine(CloudProviders.googleDrive(spec.user))
-                    Result.Success(GoogleDriveFileItem.root(engine))
-                }
-                Protocol.DROPBOX -> {
-                    val engine = OAuthTokenEngine(CloudProviders.dropbox(spec.user))
-                    Result.Success(DropboxFileItem.root(engine))
-                }
-                Protocol.ONEDRIVE -> {
-                    val engine = OAuthTokenEngine(CloudProviders.oneDrive(spec.user))
-                    Result.Success(OneDriveFileItem.root(engine))
+                Protocol.GOOGLE_DRIVE, Protocol.DROPBOX, Protocol.ONEDRIVE -> {
+                    // Without tokens every request would fail later with a vaguer error.
+                    if (oauth?.tokens == null) {
+                        Result.Failure(IllegalStateException("Sign in to ${spec.protocol.label} first"))
+                    } else {
+                        Result.Success(
+                            when (spec.protocol) {
+                                Protocol.GOOGLE_DRIVE -> GoogleDriveFileItem.root(oauth)
+                                Protocol.DROPBOX -> DropboxFileItem.root(oauth)
+                                else -> OneDriveFileItem.root(oauth)
+                            }
+                        )
+                    }
                 }
             }
         } catch (e: Exception) {
