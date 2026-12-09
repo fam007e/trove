@@ -45,8 +45,8 @@ private suspend fun copyBytes(source: FileItem, target: FileItem) {
 /**
  * Copies [source] (file or tree) to a NEW entry called [name] inside [destDir].
  * Works across any two backends and removes its own partial output on failure.
- * Local storage refuses an existing name; some remote backends replace it on
- * create, so user-facing callers pick a free name first (transferKeepingBoth).
+ * Every backend refuses an existing name on create (the file is never touched),
+ * so user-facing callers pick a free name first (transferKeepingBoth).
  */
 suspend fun copyInto(source: FileItem, destDir: FileItem, name: String = source.name): Result<FileItem> =
     withContext(Dispatchers.IO) {
