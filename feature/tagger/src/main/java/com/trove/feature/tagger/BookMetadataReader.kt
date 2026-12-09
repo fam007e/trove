@@ -139,7 +139,7 @@ object BookMetadataReader : TroveMetadataEditor {
             )
         }
 
-        val xml = opfContent!!
+        val xml: String = opfContent
         val extra = linkedMapOf<String, String>()
 
         val title    = extractDcElement(xml, "title")

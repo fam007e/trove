@@ -25,7 +25,7 @@ suspend fun FileItem.resolve(path: String, jailRoot: FileItem? = null): Result<F
             
             val parentResult = current.getParent()
             if (parentResult is Result.Success && parentResult.value != null) {
-                current = parentResult.value!!
+                current = parentResult.value
             } else {
                 return Result.Failure(IOException("Cannot resolve '..' above filesystem root or parent not found"))
             }

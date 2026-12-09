@@ -16,7 +16,7 @@ class DedupeTest {
     private fun tempDir(prefix: String): File = Files.createTempDirectory(prefix).toFile()
 
     private fun write(file: File, content: String) {
-        file.parentFile.mkdirs()
+        file.parentFile!!.mkdirs()
         file.writeText(content)
     }
 

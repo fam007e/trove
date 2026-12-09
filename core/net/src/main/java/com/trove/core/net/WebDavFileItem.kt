@@ -58,7 +58,7 @@ class WebDavFileItem(
                 val body = response.bodyAsText()
                 val files = parsePropFindResponse(body)
                 val currentPathString: String = this@WebDavFileItem.path
-                Result.Success(files.filter { (it as WebDavFileItem).path != currentPathString })
+                Result.Success(files.filter { it.path != currentPathString })
             } else {
                 Result.Failure(IOException("WebDAV PROPFIND failed: ${response.status}"))
             }
