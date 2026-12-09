@@ -817,6 +817,7 @@ class BrowseActivity : AppCompatActivity(),
             .setCheckable(true).isChecked = BrowseFragment.showHidden
 
         menu.add(0, 5, 0, "New folder")
+        menu.add(0, 22, 0, "Vault (create / unlock here)")
 
         val servers = menu.addSubMenu("Servers")
         servers.add(0, 6, 0, "FTP (port 2121)")
@@ -876,6 +877,7 @@ class BrowseActivity : AppCompatActivity(),
                 18 -> fragment?.openInTerminal()
                 19 -> fragment?.showSortMenu(anchor)
                 20 -> toggleDualPane()
+                22 -> fragment?.onMenuAction(BrowseFragment.MenuAction.VAULT)
                 21 -> startActivity(
                     android.content.Intent(this, com.trove.feature.cleaner.TroveCleanerActivity::class.java)
                 )

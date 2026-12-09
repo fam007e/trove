@@ -49,7 +49,7 @@ class BrowseFragment : Fragment() {
     /** Actions dispatched from the activity's overflow menu. */
     enum class MenuAction {
         SORT_NAME, SORT_SIZE, SORT_DATE, TOGGLE_HIDDEN,
-        NEW_FOLDER, SERVER_FTP, SERVER_WEBDAV, SERVER_SFTP
+        NEW_FOLDER, VAULT, SERVER_FTP, SERVER_WEBDAV, SERVER_SFTP
     }
 
     private lateinit var recyclerView: RecyclerView
@@ -275,6 +275,9 @@ class BrowseFragment : Fragment() {
                     adapter.toggleSelection(item)
                 } else if (item.isDirectory) {
                     loadDirectory(item)
+                } else if (item is com.trove.core.crypto.VaultFileItem) {
+                    // Viewers read raw paths, which hold ciphertext.
+                    Toast.makeText(context, "Copy the file out of the vault to open it", Toast.LENGTH_LONG).show()
                 } else if (item.name.substringAfterLast('.', "").lowercase() == "apk") {
                     openApkDialog(item)
                 } else if (ArchiveType.isArchive(item)) {
@@ -601,6 +604,7 @@ class BrowseFragment : Fragment() {
             MenuAction.SORT_DATE -> reload()
             MenuAction.TOGGLE_HIDDEN -> reload()  // Value already toggled by BrowseActivity
             MenuAction.NEW_FOLDER -> showNewFolderDialog()
+            MenuAction.VAULT -> openVault()
             MenuAction.SERVER_FTP -> toggleServer(
                 com.trove.server.ftp.FtpServerService::class.java,
                 com.trove.server.ftp.FtpServerService.running, "FTP"
@@ -613,6 +617,14 @@ class BrowseFragment : Fragment() {
                 com.trove.server.sftp.SftpServerService::class.java,
                 com.trove.server.sftp.SftpServerService.running, "SFTP"
             )
+        }
+    }
+
+    private fun openVault() {
+        val ctx = context ?: return
+        val directory = currentDirectory ?: return
+        VaultDialog.show(ctx, viewLifecycleOwner.lifecycleScope, directory) { vault ->
+            addTabToActivity(vault, "🔒 ${vault.name}")
         }
     }
 
@@ -850,8 +862,9 @@ class BrowseFragment : Fragment() {
         if (items.isEmpty()) return
         val ctx = context ?: return
 
-        // Inside the recycle bin, delete means delete permanently.
-        if (isInTrash()) {
+        // Inside the recycle bin, delete means delete permanently. Vault files too:
+        // moving them to the bin would write a decrypted copy there.
+        if (isInTrash() || items.any { it is com.trove.core.crypto.VaultFileItem }) {
             AlertDialog.Builder(ctx)
                 .setTitle("Delete ${items.size} item(s) permanently?")
                 .setPositiveButton("Delete forever") { _, _ ->
@@ -979,6 +992,10 @@ class BrowseFragment : Fragment() {
         val items = selectedList()
         if (items.isEmpty()) return
         val ctx = context ?: return
+        if (items.any { it is com.trove.core.crypto.VaultFileItem }) {
+            Toast.makeText(ctx, "Copy files out of the vault to share them", Toast.LENGTH_LONG).show()
+            return
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             val uris = withContext(kotlinx.coroutines.Dispatchers.IO) {
                 items.mapNotNull { item ->

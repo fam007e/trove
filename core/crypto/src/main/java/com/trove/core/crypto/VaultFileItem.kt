@@ -19,10 +19,11 @@ import javax.crypto.SecretKey
 class VaultFileItem(
     private val delegate: FileItem,
     private val secretKey: SecretKey,
-    private val defaultSalt: ByteArray = ByteArray(TrveHeader.SALT_LENGTH)
+    private val defaultSalt: ByteArray = ByteArray(TrveHeader.SALT_LENGTH),
+    private val vaultRoot: String = delegate.path
 ) : FileItem by delegate {
 
-    private fun wrap(item: FileItem) = VaultFileItem(item, secretKey, defaultSalt)
+    private fun wrap(item: FileItem) = VaultFileItem(item, secretKey, defaultSalt, vaultRoot)
 
     override suspend fun openInputStream(): Result<InputStream> =
         delegate.openInputStream().map { TrveChunkedInputStream(it, secretKey) }
@@ -66,5 +67,7 @@ class VaultFileItem(
         delegate.findChild(name).map(::wrap)
 
     override suspend fun getParent(): Result<FileItem?> =
-        delegate.getParent().map { it?.let(::wrap) }
+        // Never wrap anything above the vault: writes there would be encrypted.
+        if (delegate.path == vaultRoot) Result.Success(null)
+        else delegate.getParent().map { it?.let(::wrap) }
 }
