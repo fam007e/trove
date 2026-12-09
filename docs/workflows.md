@@ -13,7 +13,7 @@ Trigger: push/PR to `main` (concurrency-canceled per ref).
 | Job | What it does | Gate |
 | --- | --- | --- |
 | **Unit, CVE & Fuzz Tests** | `./gradlew test --continue` across all modules; JUnit reports uploaded as artifacts | test failures fail the run |
-| **F-Droid Reproducible Build Audit** | Validates `metadata/com.trove.fdroid.yml` structure; runs the dual-pass audit (`scripts/ci_reproducibility_test.sh`): two independent `clean assembleRelease --no-build-cache` builds must hash-match (META-INF stripped) | any byte difference fails the run |
+| **F-Droid Reproducible Build Audit** | Validates `metadata/com.trove.app.yml` structure; runs the dual-pass audit (`scripts/ci_reproducibility_test.sh`): two independent `clean assembleRelease --no-build-cache` builds must hash-match (META-INF stripped) | any byte difference fails the run |
 | **Dependency & CVE Audit** | `dependency-review-action` on PRs (fail ≥ high) + Trivy filesystem scan (CRITICAL/HIGH, ignore-unfixed) | vulnerabilities fail the run |
 | **Assemble Release APK** | Snapshot build stamped `versionName=0.0.0-<short-sha>`, `versionCode=<run-number>`; unsigned artifact `trove-release-apk` | runs after tests + repro audit pass |
 

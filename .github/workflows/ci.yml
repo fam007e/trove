@@ -63,7 +63,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import sys, yaml
-          path = "metadata/com.trove.fdroid.yml"
+          path = "metadata/com.trove.app.yml"
           with open(path) as f:
               meta = yaml.safe_load(f)
           required = ["Categories", "License", "Summary", "Description", "RepoType", "Repo"]
@@ -90,13 +90,15 @@ jobs:
           fail-on-severity: high
 
       - name: Scan with Trivy for CVEs
-        uses: aquasecurity/trivy-action@master
+        # Pinned by commit: this action's tags were hijacked in March 2026 (GHSA-69fq-xp46-6x23).
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
           format: 'table'
           severity: 'CRITICAL,HIGH'
           ignore-unfixed: true
+          exit-code: '1'
 
   release-build:
     name: Assemble Reproducible Release APK

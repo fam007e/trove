@@ -46,7 +46,7 @@ Rebuild the same tag locally (`scripts/ci_reproducibility_test.sh`) and compare 
 2. Verify Actions run on `main` is green (see [workflows](workflows.md)).
 3. Tag the first release: `git tag vYYYY.MM.DD && git push origin vYYYY.MM.DD`.
 4. Download the unsigned artifact, run `scripts/sign-release.sh`, confirm the published release carries APK + `SHA256SUMS` + `.gpgsig` files.
-5. Add the first `Builds:` entry to `metadata/com.trove.fdroid.yml` matching the tag exactly (template is inline in that file).
+5. Add the first `Builds:` entry to `metadata/com.trove.app.yml` matching the tag exactly (template is inline in that file).
 6. Repo Settings → Pages → **Build and deployment source: GitHub Actions** — the [pages workflow](workflows.md) then publishes the docs on the next `main` push (or run it once manually via *Run workflow*).
 
 ## Identity chain

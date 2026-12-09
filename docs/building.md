@@ -52,7 +52,7 @@ Trove targets the F-Droid RBU (Reproducible Build) standard — two independent 
 - **`stable_ids.txt`** fed to AAPT2 `--stable-ids` so resource IDs survive clean rebuilds.
 - Build scripts use `--no-build-cache` for audit passes.
 - `SOURCE_DATE_EPOCH` is derived from the latest git commit in repro scripts.
-- Release metadata (`metadata/com.trove.fdroid.yml`) documents the F-Droid build recipe, including the minification-off prebuild used for their toolchain.
+- Release metadata (`metadata/com.trove.app.yml`) documents the F-Droid build recipe, including the minification-off prebuild used for their toolchain.
 
 Verification scripts in `scripts/`:
 

@@ -2,9 +2,9 @@ Categories:
   - System
 License: Apache-2.0
 AuthorName: Trove Contributors
-SourceCode: https://github.com/trove-app/trove
-IssueTracker: https://github.com/trove-app/trove/issues
-Changelog: https://github.com/trove-app/trove/releases
+SourceCode: https://github.com/fam007e/trove
+IssueTracker: https://github.com/fam007e/trove/issues
+Changelog: https://github.com/fam007e/trove/releases
 AutoName: Trove
 Summary: A reproducible, secure Android file manager
 Description: |-
@@ -22,7 +22,7 @@ Description: |-
   confirmation.
 
 RepoType: git
-Repo: https://github.com/trove-app/trove.git
+Repo: https://github.com/fam007e/trove.git
 
 Builds:
   # First build entry is added when the first tag is packaged. The versioning
