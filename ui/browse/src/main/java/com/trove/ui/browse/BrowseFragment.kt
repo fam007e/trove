@@ -34,6 +34,8 @@ import com.trove.feature.media.MediaHelper
 import com.trove.feature.media.TrovePlayerActivity
 import com.trove.feature.media.TroveMediaRegistry
 import com.trove.ui.widgets.TroveBreadcrumbBar
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -963,15 +965,42 @@ class BrowseFragment : Fragment() {
         move: Boolean,
         onComplete: (() -> Unit)? = null
     ) {
-        val ctx = context?.applicationContext ?: return
+        val uiContext = context ?: return
+        val ctx = uiContext.applicationContext
+        val verb = if (move) "Moving" else "Copying"
+        val session = TransferSession(verb, items.size)
+        val dialog = AlertDialog.Builder(uiContext)
+            .setTitle(verb)
+            .setMessage(session.describe())
+            .setCancelable(false)
+            .setNegativeButton("Cancel") { _, _ -> session.cancel() }
+            .show()
+        progressDialog = dialog
         FileOperations.scope.launch {
             var ok = 0
             var failed = 0
-            withContext(kotlinx.coroutines.Dispatchers.IO) {
-                items.forEach { item ->
-                    val res = com.trove.core.fs.transferKeepingBoth(item, destDir, move)
-                    if (res is Result.Success) ok++ else failed++
+            var cancelled = false
+            val ticker = launch {
+                while (isActive) {
+                    delay(250)
+                    runCatching { dialog.setMessage(session.describe()) }
                 }
+            }
+            try {
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    items.forEach { item ->
+                        val res = com.trove.core.fs.transferKeepingBoth(item, destDir, move, listener = session)
+                        if (res is Result.Success) ok++ else failed++
+                        session.itemFinished()
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // The user pressed Cancel. Whatever finished stays; the file in flight was removed.
+                cancelled = true
+            } finally {
+                ticker.cancel()
+                runCatching { dialog.dismiss() }
+                if (progressDialog === dialog) progressDialog = null
             }
             // The screen that started this may be gone by now.
             if (view != null) {
@@ -979,13 +1008,24 @@ class BrowseFragment : Fragment() {
                 reload()
             }
             if (view != null) onComplete?.invoke()
-            val verb = if (move) "Moved" else "Copied"
+            val done = if (move) "Moved" else "Copied"
             Toast.makeText(
                 ctx,
-                "$verb $ok to ${destDir.path}" + if (failed > 0) " · $failed failed" else "",
+                (if (cancelled) "Cancelled · " else "") + "$done $ok to ${destDir.path}" +
+                    if (failed > 0) " · $failed failed" else "",
                 Toast.LENGTH_LONG
             ).show()
-        }
+        }.also { session.job = it }
+    }
+
+    /** Progress dialog of the running transfer, dismissed with the view so it cannot leak the activity. */
+    private var progressDialog: AlertDialog? = null
+
+    override fun onDestroyView() {
+        // The transfer keeps running in FileOperations.scope; only its window must go.
+        runCatching { progressDialog?.dismiss() }
+        progressDialog = null
+        super.onDestroyView()
     }
 
     private fun shareSelection() {
