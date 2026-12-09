@@ -45,6 +45,10 @@ class WebDavFileItem(
     override val mimeType: String 
         get() = if (isDirectory) "inode/directory" else "application/octet-stream"
 
+    /** Joins the server root and a resource path with exactly one slash, leaving "https://" intact. */
+    private fun urlFor(resourcePath: String): String =
+        baseUrl.trimEnd('/') + "/" + resourcePath.trimStart('/')
+
     private fun getFullUrl(): String = urlFor(path)
 
     override suspend fun listFiles(): Result<List<FileItem>> = withContext(Dispatchers.IO) {
