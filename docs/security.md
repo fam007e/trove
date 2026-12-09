@@ -25,7 +25,13 @@ No telemetry, no analytics, no tracking SDKs.
 
 ## Encrypted vault
 
-`:core:crypto` implements a chunked **AES-256-GCM** streaming AEAD format (`TrveChunkedCipher/InputStream/OutputStream` + per-chunk headers), with **Argon2id** key derivation and hardware-backed **biometric** unlock. `VaultFileItem` presents decrypted content through the ordinary `FileItem` interface, so the whole UI (browse, copy, viewers) works on vault files without special cases.
+`:core:crypto` implements a chunked **AES-256-GCM** streaming AEAD format with **Argon2id** key derivation. A stream is accepted only if it ends in an authenticated final chunk, and unlocking verifies the passphrase. Create or unlock a vault from the overflow menu.
+
+Limits: file and folder names and sizes are not encrypted; there is no passphrase recovery; viewers and sharing are disabled inside a vault (copy the file out first); biometric unlock is implemented (`BiometricVaultGate`) but not wired to the UI.
+
+## Network trust
+
+Servers use a per-install random password. FTP and WebDAV are unencrypted. The SFTP client pins host keys on first use. Saved passwords and OAuth tokens are sealed with the Android Keystore.
 
 ## Cleaner & root shell
 

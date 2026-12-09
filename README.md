@@ -16,7 +16,7 @@ Trove is an open-source, reproducible Android file manager designed for security
 - Dual-pane browsing with per-pane tabs, thumbnails, folder sizes, recursive search, selection ops, recycle bin with restore
 - Built-in engines: archive (ZIP/7Z/TAR/GZ/BZ2/XZ/RAR), image, PDF, Media3 player, universal metadata tagger
 - **Storage cleaning**: App Cleaner (caches), Corpse Finder (uninstalled-app leftovers), Deduplicator (content + name matching), System Cleaner (filters) — hardened direct-`su` path for private data, accessibility automation for root-less cache clearing
-- Encrypted vault: chunked **AES-256-GCM**, **Argon2id**, biometric unlock
+- Encrypted vault: chunked **AES-256-GCM**, **Argon2id**, passphrase unlock (file names are not encrypted)
 - Embedded **FTP/WebDAV/SFTP** servers; Termux integration; Shizuku **privilege layer** (root-capable)
 - **Reproducible builds** to the F-Droid RBU standard; CI builds unsigned APKs, signing never leaves the maintainer's machine
 
@@ -31,7 +31,7 @@ Trove is organized into decoupled Gradle modules operating over a unified virtua
 - **`:ui:browse`**: File browsing activity, directory fragments, and ViewPager2 tab synchronization.
 - **`:core:fs`**: Unified virtual filesystem interface (`FileItem`, `LocalFileItem`, `ScopedFileItem`).
 - **`:core:net`**: Remote protocol clients (`FTP`, `SFTP`, `SMBv2/v3`, `WebDAV`).
-- **`:core:crypto`**: AES-256-GCM chunked streaming AEAD vault, Argon2id key derivation, and hardware-backed biometric authentication.
+- **`:core:crypto`**: AES-256-GCM chunked streaming AEAD vault, Argon2id key derivation, and Keystore-sealed credentials.
 - **`:server:ftp`**, **`:server:webdav`**, **`:server:sftp`**: Embedded background file servers.
 - **`:privilege`**: Root and Shizuku IPC service with caller UID validation.
 - **`:feature:archive`**: Container browsing and extraction for ZIP, 7Z, TAR, GZ, BZ2, XZ, and RAR.
@@ -50,7 +50,7 @@ Prerequisites:
 - Android SDK (API Level 35, Build Tools 35.0.0)
 
 ```bash
-./gradlew test              # unit tests (163 green)
+./gradlew test              # unit tests
 ./gradlew assembleDebug     # dev APK
 ```
 
