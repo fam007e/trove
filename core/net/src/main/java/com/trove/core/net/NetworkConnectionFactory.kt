@@ -150,6 +150,9 @@ object NetworkConnectionFactory {
     }
 
     private fun connectWebDav(spec: ConnectionSpec): Result<FileItem> {
+        WebDavEndpoint.refusal(spec.host, spec.port)?.let {
+            return Result.Failure(java.io.IOException(it))
+        }
         val client = io.ktor.client.HttpClient(io.ktor.client.engine.okhttp.OkHttp) {
             install(io.ktor.client.plugins.auth.Auth) {
                 providers.add(
@@ -161,11 +164,7 @@ object NetworkConnectionFactory {
                 )
             }
         }
-        val base = buildString {
-            append(if (spec.port == 443) "https://" else "http://")
-            append(spec.host)
-            if (spec.port != 80 && spec.port != 443) append(":").append(spec.port)
-        }
+        val base = WebDavEndpoint.baseUrl(spec.host, spec.port)
         val path = "/" + spec.path.trim('/')
         val rootName = path.trim('/').substringAfterLast('/').ifEmpty { spec.host }
         return Result.Success(WebDavFileItem(client, base, path, rootName, _isDirectory = true))
