@@ -278,8 +278,7 @@ class BrowseFragment : Fragment() {
                 } else if (item.isDirectory) {
                     loadDirectory(item)
                 } else if (item is com.trove.core.crypto.VaultFileItem) {
-                    // Viewers read raw paths, which hold ciphertext.
-                    Toast.makeText(context, "Copy the file out of the vault to open it", Toast.LENGTH_LONG).show()
+                    openVaultFile(item)
                 } else if (item.name.substringAfterLast('.', "").lowercase() == "apk") {
                     openApkDialog(item)
                 } else if (ArchiveType.isArchive(item)) {
@@ -488,6 +487,46 @@ class BrowseFragment : Fragment() {
                 }
             }
         }
+    }
+
+    /**
+     * Viewers read plain paths and a vault file is ciphertext, so images and PDFs are
+     * opened from a short-lived decrypted copy (see [VaultTempFiles]). Other types are
+     * not opened: the editor would write plaintext back, and the player needs seeking.
+     */
+    private fun openVaultFile(item: FileItem) {
+        val ctx = context ?: return
+        val isImage = ImageDecoderUtils.isImage(item.name)
+        val isPdf = TrovePdfDocument.isPdf(item.name)
+        if (!isImage && !isPdf) {
+            Toast.makeText(ctx, "Only images and PDFs open inside a vault. Copy other files out to open them.", Toast.LENGTH_LONG).show()
+            return
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            val copy = withContext(Dispatchers.IO) { VaultTempFiles.decrypt(ctx.cacheDir, item) }
+            when (copy) {
+                is Result.Failure -> Toast.makeText(ctx, "Cannot open: ${copy.exception.message}", Toast.LENGTH_LONG).show()
+                is Result.Success -> {
+                    val intent = if (isImage) {
+                        Intent(ctx, TroveImageViewerActivity::class.java).apply {
+                            putStringArrayListExtra(TroveImageViewerActivity.EXTRA_IMAGE_PATHS, arrayListOf(copy.value.path))
+                            putExtra(TroveImageViewerActivity.EXTRA_START_INDEX, 0)
+                        }
+                    } else {
+                        Intent(ctx, TrovePdfViewerActivity::class.java).apply {
+                            putExtra(TrovePdfViewerActivity.EXTRA_PDF_PATH, copy.value.path)
+                        }
+                    }
+                    startTransitionActivity(intent)
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from a viewer (or a fresh start after a kill): no decrypted copy may outlive its use.
+        context?.cacheDir?.let { VaultTempFiles.purge(it) }
     }
 
     private fun openPdfViewer(item: FileItem) {
