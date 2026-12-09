@@ -85,6 +85,9 @@ class SFTPFileItem(
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
+            if (findChild(name) is Result.Success) {
+                return@withContext Result.Failure(java.nio.file.FileAlreadyExistsException(name))
+            }
             session.useClient { client ->
                 val newPath = if (path.endsWith("/")) "$path$name" else "$path/$name"
                 client.open(newPath, setOf(net.schmizz.sshj.sftp.OpenMode.CREAT, net.schmizz.sshj.sftp.OpenMode.WRITE)).close()

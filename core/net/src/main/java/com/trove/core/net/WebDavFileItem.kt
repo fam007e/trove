@@ -45,7 +45,7 @@ class WebDavFileItem(
     override val mimeType: String 
         get() = if (isDirectory) "inode/directory" else "application/octet-stream"
 
-    private fun getFullUrl(): String = "$baseUrl$path".replace("//", "/")
+    private fun getFullUrl(): String = urlFor(path)
 
     override suspend fun listFiles(): Result<List<FileItem>> = withContext(Dispatchers.IO) {
         try {
@@ -163,8 +163,14 @@ class WebDavFileItem(
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
+            if (findChild(name) is Result.Success) {
+                return@withContext Result.Failure(java.nio.file.FileAlreadyExistsException(name))
+            }
             val newPath = "${path.trimEnd('/')}/$name"
-            val response = client.put("$baseUrl$newPath".replace("//", "/")) {
+            val response = client.put(urlFor(newPath)) {
+                // Belt and braces with the findChild check above: servers that honour
+                // If-None-Match answer 412 instead of replacing a file created meanwhile.
+                header("If-None-Match", "*")
                 setBody("")
             }
             if (response.status == HttpStatusCode.Created || response.status == HttpStatusCode.NoContent) {
@@ -180,7 +186,7 @@ class WebDavFileItem(
     override suspend fun createDirectory(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             val newPath = "${path.trimEnd('/')}/$name"
-            val response = client.request("$baseUrl$newPath".replace("//", "/")) {
+            val response = client.request(urlFor(newPath)) {
                 method = HttpMethod("MKCOL")
             }
             if (response.status == HttpStatusCode.Created) {
@@ -212,7 +218,9 @@ class WebDavFileItem(
             val newPath = "$parentPath/$newName".replace("//", "/")
             val response = client.request(getFullUrl()) {
                 method = HttpMethod("MOVE")
-                header("Destination", "$baseUrl$newPath".replace("//", "/"))
+                header("Destination", urlFor(newPath))
+                // WebDAV defaults to Overwrite: T, which silently replaces the target.
+                header("Overwrite", "F")
             }
             if (response.status == HttpStatusCode.Created || response.status == HttpStatusCode.NoContent) {
                 Result.Success(WebDavFileItem(client, baseUrl, newPath, newName, _isDirectory = isDirectory))
@@ -230,7 +238,9 @@ class WebDavFileItem(
                 val destPath = "${dest.path.trimEnd('/')}/$name"
                 val response = client.request(getFullUrl()) {
                     method = HttpMethod("COPY")
-                    header("Destination", "$baseUrl$destPath".replace("//", "/"))
+                    header("Destination", urlFor(destPath))
+                    // WebDAV defaults to Overwrite: T, which silently replaces the target.
+                    header("Overwrite", "F")
                 }
                 if (response.status == HttpStatusCode.Created || response.status == HttpStatusCode.NoContent) {
                     Result.Success(WebDavFileItem(client, baseUrl, destPath, name, _isDirectory = isDirectory))
@@ -265,7 +275,9 @@ class WebDavFileItem(
                 val destPath = "${destDir.path.trimEnd('/')}/$newName"
                 val response = client.request(getFullUrl()) {
                     method = HttpMethod("MOVE")
-                    header("Destination", "$baseUrl$destPath".replace("//", "/"))
+                    header("Destination", urlFor(destPath))
+                    // WebDAV defaults to Overwrite: T, which silently replaces the target.
+                    header("Overwrite", "F")
                 }
                 if (response.status == HttpStatusCode.Created || response.status == HttpStatusCode.NoContent) {
                     Result.Success(WebDavFileItem(client, baseUrl, destPath, newName, _isDirectory = isDirectory))
@@ -292,7 +304,7 @@ class WebDavFileItem(
     override suspend fun findChild(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             val childPath = "${path.trimEnd('/')}/$name"
-            val response: HttpResponse = client.request("$baseUrl$childPath".replace("//", "/")) {
+            val response: HttpResponse = client.request(urlFor(childPath)) {
                 method = HttpMethod("PROPFIND")
                 header("Depth", "0")
             }

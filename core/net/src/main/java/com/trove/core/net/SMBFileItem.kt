@@ -76,6 +76,9 @@ class SMBFileItem(
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
+            if (findChild(name) is Result.Success) {
+                return@withContext Result.Failure(java.nio.file.FileAlreadyExistsException(name))
+            }
             session.useClient { context ->
                 val newFile = smbResource.resolve(name)
                 newFile.createNewFile()

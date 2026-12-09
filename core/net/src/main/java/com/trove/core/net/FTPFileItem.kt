@@ -81,6 +81,9 @@ class FTPFileItem(
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
+            if (findChild(name) is Result.Success) {
+                return@withContext Result.Failure(java.nio.file.FileAlreadyExistsException(name))
+            }
             session.useClient { client ->
                 val newPath = "$path/$name".replace("//", "/")
                 if (client.storeFile(newPath, "".byteInputStream())) {
