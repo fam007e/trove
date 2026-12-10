@@ -121,75 +121,51 @@ object BookMetadataReader : TroveMetadataEditor {
         }
 
         var opfContent: String? = null
-        stream.use { raw ->
-            val zip = ZipInputStream(raw)
-            var entry = zip.nextEntry
-            while (entry != null) {
-                if (entry.name.endsWith(".opf", ignoreCase = true)) {
-                    opfContent = zip.bufferedReader().readText()
-                    break
+        try {
+            stream.use { raw ->
+                val zip = ZipInputStream(raw)
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    if (entry.name.endsWith(".opf", ignoreCase = true)) {
+                        val bytes = readUpTo(zip, MAX_OPF_BYTES + 1)
+                        if (bytes.size > MAX_OPF_BYTES) {
+                            throw IllegalStateException("EPUB metadata file is larger than $MAX_OPF_BYTES bytes")
+                        }
+                        opfContent = String(bytes, Charsets.UTF_8)
+                        break
+                    }
+                    entry = zip.nextEntry
                 }
-                entry = zip.nextEntry
             }
+        } catch (e: Exception) {
+            return Result.Failure(e)
         }
 
-        if (opfContent == null) {
-            return Result.Failure(
-                IllegalStateException("No OPF file found in EPUB")
-            )
-        }
+        val xml = opfContent
+            ?: return Result.Failure(IllegalStateException("No OPF file found in EPUB"))
 
-        val xml: String = opfContent
+        val dc = OpfMetadata.parse(xml)
+            ?: return Result.Failure(IllegalStateException("EPUB metadata file is not valid XML"))
         val extra = linkedMapOf<String, String>()
-
-        val title    = extractDcElement(xml, "title")
-        val creators = extractAllDcElements(xml, "creator")
-        val subjects = extractAllDcElements(xml, "subject")
-        val date     = extractDcElement(xml, "date")
-        val language = extractDcElement(xml, "language")
-        val publisher = extractDcElement(xml, "publisher")
-        val description = extractDcElement(xml, "description")
-        val identifier = extractDcElement(xml, "identifier")
-        val rights   = extractDcElement(xml, "rights")
-
-        language?.let { extra["EPUB/Language"] = it }
-        identifier?.let { extra["EPUB/Identifier"] = it }
-        rights?.let { extra["EPUB/Rights"] = it }
+        dc.first("language")?.let { extra["EPUB/Language"] = it }
+        dc.first("identifier")?.let { extra["EPUB/Identifier"] = it }
+        dc.first("rights")?.let { extra["EPUB/Rights"] = it }
 
         val bundle = MetadataBundle(
-            title    = title,
-            artists  = creators,
-            subject  = description,
-            keywords = subjects,
-            creator  = publisher,
-            creationDate = date,
+            title    = dc.first("title"),
+            artists  = dc.all("creator"),
+            subject  = dc.first("description"),
+            keywords = dc.all("subject"),
+            creator  = dc.first("publisher"),
+            creationDate = dc.first("date"),
             extra    = extra
         )
         bundle.source = MetadataBundle.FormatFamily.EPUB
         return Result.Success(bundle)
     }
 
-    /** Extract the first occurrence of a Dublin Core element. */
-    private fun extractDcElement(xml: String, element: String): String? {
-        // Handles both <dc:title> and <dc:title opf:role="...">
-        val regex = Regex(
-            """<dc:$element[^>]*>(.*?)</dc:$element>""",
-            RegexOption.DOT_MATCHES_ALL
-        )
-        return regex.find(xml)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
-    }
-
-    /** Extract all occurrences (e.g., multiple dc:creator for co-authors). */
-    private fun extractAllDcElements(xml: String, element: String): List<String> {
-        val regex = Regex(
-            """<dc:$element[^>]*>(.*?)</dc:$element>""",
-            RegexOption.DOT_MATCHES_ALL
-        )
-        return regex.findAll(xml)
-            .map { it.groupValues[1].trim() }
-            .filter { it.isNotEmpty() }
-            .toList()
-    }
+    private const val MAX_OPF_BYTES = 2 * 1024 * 1024
+    private const val MOBI_HEADER_BYTES = 64 * 1024
 
     // ---- MOBI (PalmDOC + EXTH header) ----
 
@@ -214,7 +190,8 @@ object BookMetadataReader : TroveMetadataEditor {
 
         return stream.use { raw ->
             try {
-                val bytes = raw.readBytes()
+                // The header and EXTH records sit in the first few KB; never load a whole book.
+                val bytes = readUpTo(raw, MOBI_HEADER_BYTES)
                 if (bytes.size < 78) {
                     return@use Result.Failure(
                         IllegalStateException("File too small for MOBI format")

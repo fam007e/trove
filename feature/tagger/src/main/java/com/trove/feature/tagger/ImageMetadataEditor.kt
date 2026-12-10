@@ -13,6 +13,7 @@ import com.drew.metadata.png.PngDirectory
 import com.drew.metadata.xmp.XmpDirectory
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.Result
+import com.trove.core.fs.replaceContents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -101,7 +102,9 @@ object ImageMetadataEditor : TroveMetadataEditor {
                     artists    = iptc?.safeString(IptcDirectory.TAG_BY_LINE)?.let { listOf(it) }
                                  ?: exifIfd0?.safeString(ExifIFD0Directory.TAG_ARTIST)?.let { listOf(it) }
                                  ?: emptyList(),
-                    comment    = exifIfd0?.safeString(ExifIFD0Directory.TAG_WIN_COMMENT),
+                    // Saved as EXIF UserComment (see writeMetadata), so read that first.
+                    comment    = exifSub?.safeDescription(ExifSubIFDDirectory.TAG_USER_COMMENT)
+                                 ?: exifIfd0?.safeString(ExifIFD0Directory.TAG_WIN_COMMENT),
                     width      = width,
                     height     = height,
                     creationDate     = dateOriginal,
@@ -127,62 +130,41 @@ object ImageMetadataEditor : TroveMetadataEditor {
             )
         }
 
+        var original: File? = null
+        var work: File? = null
+        var keepOriginal = false
         try {
-            // Stage to temp
-            val tempFile = File.createTempFile("trove_exif_", "_${item.name}")
-            try {
-                when (val r = item.openInputStream()) {
-                    is Result.Success -> r.value.use { src ->
-                        tempFile.outputStream().use { dst -> src.copyTo(dst) }
-                    }
-                    is Result.Failure -> return@withContext Result.Failure(r.exception)
+            original = File.createTempFile("trove_exif_orig_", "_${item.name}")
+            when (val r = item.openInputStream()) {
+                is Result.Success -> r.value.use { src ->
+                    original.outputStream().use { dst -> src.copyTo(dst) }
                 }
-
-                // Write via ExifInterface
-                val exif = ExifInterface(tempFile.absolutePath)
-
-                bundle.title?.let {
-                    exif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, it)
-                }
-                bundle.artists.firstOrNull()?.let {
-                    exif.setAttribute(ExifInterface.TAG_ARTIST, it)
-                }
-                bundle.comment?.let {
-                    exif.setAttribute(ExifInterface.TAG_USER_COMMENT, it)
-                }
-                bundle.creationDate?.let {
-                    exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, it)
-                }
-
-                // Write extra EXIF attributes that the user may have edited
-                bundle.extra.forEach { (key, value) ->
-                    // Only write back keys that look like EXIF tag names
-                    if (key.startsWith("Exif/") || key.startsWith("GPS/")) {
-                        // Map to ExifInterface constants if possible
-                        mapExifKey(key)?.let { exifTag ->
-                            exif.setAttribute(exifTag, value)
-                        }
-                    }
-                }
-
-                exif.saveAttributes()
-
-                // Copy back
-                tempFile.inputStream().use { src ->
-                    when (val r = item.openOutputStream(append = false)) {
-                        is Result.Success -> r.value.use { dst ->
-                            src.copyTo(dst)
-                        }
-                        is Result.Failure -> return@withContext Result.Failure(r.exception)
-                    }
-                }
-
-                Result.Success(Unit)
-            } finally {
-                tempFile.delete()
+                is Result.Failure -> return@withContext Result.Failure(r.exception)
             }
+            work = File.createTempFile("trove_exif_", "_${item.name}")
+            original.copyTo(work, overwrite = true)
+
+            val exif = ExifInterface(work.absolutePath)
+            bundle.title?.let { exif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, it) }
+            bundle.artists.firstOrNull()?.let { exif.setAttribute(ExifInterface.TAG_ARTIST, it) }
+            bundle.comment?.let { exif.setAttribute(ExifInterface.TAG_USER_COMMENT, it) }
+            bundle.creationDate?.let { exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, it) }
+            bundle.extra.forEach { (key, value) ->
+                // Only keys that map to a known EXIF tag are written back.
+                if (key.startsWith("Exif/") || key.startsWith("GPS/")) {
+                    mapExifKey(key)?.let { exifTag -> exif.setAttribute(exifTag, value) }
+                }
+            }
+            exif.saveAttributes()
+
+            val result = replaceContents(item, work, original)
+            keepOriginal = result is Result.Failure
+            result
         } catch (e: Exception) {
             Result.Failure(e)
+        } finally {
+            work?.delete()
+            if (!keepOriginal) original?.delete()
         }
     }
 
@@ -190,6 +172,10 @@ object ImageMetadataEditor : TroveMetadataEditor {
 
     private fun Directory.safeString(tagType: Int): String? = try {
         getString(tagType)?.takeIf { it.isNotBlank() }
+    } catch (_: Exception) { null }
+
+    private fun Directory.safeDescription(tagType: Int): String? = try {
+        getDescription(tagType)?.takeIf { it.isNotBlank() }
     } catch (_: Exception) { null }
 
     private fun Directory.safeInt(tagType: Int): Int? = try {
