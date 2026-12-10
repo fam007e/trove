@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- The Cleaner enumerates installed packages (AppCleaner / Corpse Finder).
          On API 30+ package visibility filters this to nothing unless the
-         blanket query permission is declared. -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+         blanket query permission is declared. A <queries> filter would only show
+         launchable apps, but the Corpse Finder must know EVERY installed package to
+         tell an orphaned data folder from a live app's, so it is needed here.
+         Google Play restricts this permission; this app is distributed outside
+         Play (F-Droid / GitHub). Lint is silenced deliberately, not by accident. -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
 
     <application>
         <activity
