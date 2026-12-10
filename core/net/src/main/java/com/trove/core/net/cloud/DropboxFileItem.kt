@@ -3,8 +3,8 @@ package com.trove.core.net.cloud
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.PosixPermissions
 import com.trove.core.fs.Result
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
+import com.trove.core.fs.copyThroughStreams
+import com.trove.core.fs.moveThroughStreams
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -60,7 +60,7 @@ class DropboxFileItem(
         }
     }
 
-    private val httpClient = HttpClient(OkHttp)
+    private val httpClient get() = CloudHttp.client
 
     override val permissions: PosixPermissions =
         if (isDirectory) PosixPermissions.DIRECTORY_DEFAULT else PosixPermissions.DEFAULT
@@ -217,16 +217,7 @@ class DropboxFileItem(
         try {
             if (dest !is DropboxFileItem) {
                 // Cross-backend transfer
-                val input = openInputStream()
-                if (input is Result.Failure) return@withContext Result.Failure(input.exception)
-                val created = dest.createFile(name)
-                if (created is Result.Failure) return@withContext Result.Failure(created.exception)
-                val os = (created as Result.Success).value.openOutputStream()
-                if (os is Result.Failure) return@withContext Result.Failure(os.exception)
-                (input as Result.Success).value.use { i ->
-                    (os as Result.Success).value.use { o -> i.copyTo(o) }
-                }
-                return@withContext created
+                return@withContext copyThroughStreams(dest)
             }
 
             val targetPath = if (dest.path.isEmpty()) "/$name" else "${dest.path}/$name"
@@ -252,9 +243,7 @@ class DropboxFileItem(
     override suspend fun moveTo(destDir: FileItem, newName: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             if (destDir !is DropboxFileItem) {
-                val copied = copyTo(destDir)
-                if (copied is Result.Success) delete()
-                return@withContext copied
+                return@withContext moveThroughStreams(destDir, newName)
             }
 
             val targetPath = if (destDir.path.isEmpty()) "/$newName" else "${destDir.path}/$newName"
