@@ -1,7 +1,6 @@
 package com.trove.feature.media
 
 import android.content.Intent
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -16,7 +15,6 @@ import androidx.media3.session.MediaSessionService
  * Supports continuous background audio playback, headset button routing,
  * lock screen controls, and seamless transition between background and foreground.
  */
-@OptIn(UnstableApi::class)
 class TrovePlayerService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
