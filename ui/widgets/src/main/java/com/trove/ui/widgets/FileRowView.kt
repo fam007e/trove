@@ -56,6 +56,7 @@ class FileRowView(ctx: Context) : View(ctx) {
     }
 
     private val iconBounds = RectF()
+    private val iconClip = android.graphics.Path()
     private val selectionBounds = RectF()
     private val dateFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
 
@@ -191,6 +192,10 @@ class FileRowView(ctx: Context) : View(ctx) {
         return super.onTouchEvent(event)
     }
 
+    // View.onTouchEvent already turns a tap into performClick(); declaring it keeps the
+    // accessibility entry point (TalkBack "double tap to activate") explicit.
+    override fun performClick(): Boolean = super.performClick()
+
     override fun onDraw(c: Canvas) {
         val fi = item ?: return
         if (gridMode) {
@@ -222,11 +227,10 @@ class FileRowView(ctx: Context) : View(ctx) {
         val thumb = thumbnail
         if (thumb != null && !thumb.isRecycled) {
             val radius = context.dp(6f)
-            val path = android.graphics.Path().apply {
-                addRoundRect(iconBounds, radius, radius, android.graphics.Path.Direction.CW)
-            }
+            iconClip.rewind()
+            iconClip.addRoundRect(iconBounds, radius, radius, android.graphics.Path.Direction.CW)
             c.save()
-            c.clipPath(path)
+            c.clipPath(iconClip)
             drawBitmapCover(c, thumb, iconBounds)
             c.restore()
         } else {
@@ -267,11 +271,10 @@ class FileRowView(ctx: Context) : View(ctx) {
         val thumb = thumbnail
         if (thumb != null && !thumb.isRecycled) {
             val radius = context.dp(8f)
-            val path = android.graphics.Path().apply {
-                addRoundRect(iconBounds, radius, radius, android.graphics.Path.Direction.CW)
-            }
+            iconClip.rewind()
+            iconClip.addRoundRect(iconBounds, radius, radius, android.graphics.Path.Direction.CW)
             c.save()
-            c.clipPath(path)
+            c.clipPath(iconClip)
             drawBitmapCover(c, thumb, iconBounds)
             c.restore()
         } else {

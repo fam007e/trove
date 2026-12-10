@@ -168,4 +168,6 @@ class TroveTabBar @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         return true
     }
+
+    override fun performClick(): Boolean = super.performClick()
 }
