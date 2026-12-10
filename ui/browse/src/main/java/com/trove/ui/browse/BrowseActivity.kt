@@ -482,11 +482,13 @@ class BrowseActivity : AppCompatActivity(),
                     Toast.makeText(this, "Cannot close the last tab", Toast.LENGTH_SHORT).show()
                     return
                 }
+                val showing = pager.currentItem
                 tabList.removeAt(index)
                 paneTabIds[paneIndex].removeAt(index)
                 bar.removeTab(index)
                 pager.adapter?.notifyItemRemoved(index)
-                val target = index.coerceAtMost(tabList.size - 1)
+                // Stay on the tab the user was looking at, even when a different tab is closed.
+                val target = com.trove.ui.widgets.TabState.selectionAfterRemove(showing, index, tabList.size)
                 pager.currentItem = target
                 bar.selectTab(target, notify = false)
             }
@@ -582,11 +584,12 @@ class BrowseActivity : AppCompatActivity(),
     ) {
         bar.onTabLongClickListener = { index ->
             if (tabList.size > 1) {
+                val showing = pager.currentItem
                 tabList.removeAt(index)
                 paneTabIds[paneIndex].removeAt(index)
                 bar.removeTab(index)
                 pager.adapter?.notifyItemRemoved(index)
-                val target = index.coerceAtMost(tabList.size - 1)
+                val target = com.trove.ui.widgets.TabState.selectionAfterRemove(showing, index, tabList.size)
                 pager.currentItem = target
                 bar.selectTab(target, notify = false)
             } else {
