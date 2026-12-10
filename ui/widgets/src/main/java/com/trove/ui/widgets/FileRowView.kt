@@ -72,10 +72,14 @@ class FileRowView(ctx: Context) : View(ctx) {
             }
         }
 
+    /** "size • date" line, built once per bind instead of on every frame. */
+    private var metaText: String? = null
+
     var item: FileItem? = null
         set(v) {
             field = v
             contentDescription = v?.name
+            metaText = null
             // Dynamic icon tint based on item type
             iconPaint.color = when {
                 v == null -> colorNord3
@@ -103,6 +107,7 @@ class FileRowView(ctx: Context) : View(ctx) {
         set(v) {
             if (field != v) {
                 field = v
+                metaText = null
                 invalidate()
             }
         }
@@ -251,8 +256,10 @@ class FileRowView(ctx: Context) : View(ctx) {
         c.drawText(ellipsizedName.toString(), textLeft, height / 2f - context.dp(2f), namePaint)
 
         // Meta (Size and Date)
-        val shownSize = displaySize ?: fi.size
-        val meta = "${formatSize(shownSize)}  •  ${dateFormatter.format(Date(fi.lastModified))}"
+        val meta = metaText ?: run {
+            val shownSize = displaySize ?: fi.size
+            "${formatSize(shownSize)}  •  ${dateFormatter.format(Date(fi.lastModified))}"
+        }.also { metaText = it }
         c.drawText(meta, textLeft, height / 2f + context.dp(17f), metaPaint)
     }
 
