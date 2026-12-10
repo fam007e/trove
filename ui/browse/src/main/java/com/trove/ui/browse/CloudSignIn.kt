@@ -47,10 +47,10 @@ object CloudSignIn {
         val (_, engine) = pending
             ?: return Result.failure(IllegalStateException("Sign-in expired, connect again"))
         // The redirect is "com.trove.app:/oauth/x?code=…", parsed as a plain string.
-        val code = Uri.parse("https://x/?" + redirect.toString().substringAfter('?', ""))
-            .getQueryParameter("code")
+        val params = Uri.parse("https://x/?" + redirect.toString().substringAfter('?', ""))
+        val code = params.getQueryParameter("code")
             ?: return Result.failure(IllegalStateException("Sign-in was cancelled"))
-        return engine.exchangeCode(code).map { pending = null }
+        return engine.exchangeCode(code, params.getQueryParameter("state")).map { pending = null }
     }
 
     fun signOut(context: Context, protocol: Protocol, clientId: String) {
