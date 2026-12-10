@@ -8,6 +8,8 @@ import com.trove.core.net.cloud.MediaFireFileItem
 import com.trove.core.net.cloud.OAuthTokenEngine
 import com.trove.core.net.cloud.OneDriveFileItem
 import com.trove.core.net.cloud.TeraBoxFileItem
+import io.ktor.client.plugins.auth.providers.BasicAuthCredentials
+import io.ktor.client.plugins.auth.providers.basic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.net.ftp.FTPClient
@@ -155,13 +157,14 @@ object NetworkConnectionFactory {
         }
         val client = io.ktor.client.HttpClient(io.ktor.client.engine.okhttp.OkHttp) {
             install(io.ktor.client.plugins.auth.Auth) {
-                providers.add(
-                    io.ktor.client.plugins.auth.providers.BasicAuthProvider(
-                        username = spec.user,
-                        password = spec.password,
-                        sendWithoutRequest = true
-                    )
-                )
+                basic {
+                    credentials {
+                        BasicAuthCredentials(username = spec.user, password = spec.password)
+                    }
+                    // Send the password up front, but only to the server that was configured:
+                    // a redirect to another host must not receive it.
+                    sendWithoutRequest { it.url.host.equals(spec.host, ignoreCase = true) }
+                }
             }
         }
         val base = WebDavEndpoint.baseUrl(spec.host, spec.port)

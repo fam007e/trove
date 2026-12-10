@@ -42,7 +42,7 @@ class ArchiveTree private constructor(
         val channel = (channelResult as Result.Success).value
 
         return try {
-            val commonsZip = CommonsZipFile(channel)
+            val commonsZip = CommonsZipFile.builder().setSeekableByteChannel(channel).get()
             val entry = commonsZip.getEntry(entryPath)
                 ?: return Result.Failure(NoSuchElementException("Entry $entryPath not found in archive"))
 
@@ -99,9 +99,9 @@ class ArchiveTree private constructor(
         return try {
             val decompressedIn = wrapDecompressor(baseIn, archiveType)
             val tarIn = TarArchiveInputStream(decompressedIn)
-            var entry: TarArchiveEntry? = tarIn.nextTarEntry
+            var entry: TarArchiveEntry? = tarIn.nextEntry
             while (entry != null && entry.name.trim().replace('\\', '/').trim('/') != entryPath) {
-                entry = tarIn.nextTarEntry
+                entry = tarIn.nextEntry
             }
             if (entry == null) {
                 tarIn.close()
@@ -159,7 +159,7 @@ class ArchiveTree private constructor(
             val channel = (channelResult as Result.Success).value
 
             try {
-                val zip = CommonsZipFile(channel)
+                val zip = CommonsZipFile.builder().setSeekableByteChannel(channel).get()
                 val entries = zip.entries
                 while (entries.hasMoreElements()) {
                     val entry: ZipArchiveEntry = entries.nextElement()
@@ -211,7 +211,7 @@ class ArchiveTree private constructor(
             try {
                 val decompressed = wrapDecompressor(baseIn, type)
                 val tarIn = TarArchiveInputStream(decompressed)
-                var entry: TarArchiveEntry? = tarIn.nextTarEntry
+                var entry: TarArchiveEntry? = tarIn.nextEntry
                 while (entry != null) {
                     ArchiveEntryNode.insertPath(
                         root = root,
@@ -220,7 +220,7 @@ class ArchiveTree private constructor(
                         size = if (entry.isDirectory) 0L else entry.size,
                         lastModified = entry.modTime.time
                     )
-                    entry = tarIn.nextTarEntry
+                    entry = tarIn.nextEntry
                 }
                 tarIn.close()
             } finally {

@@ -86,7 +86,10 @@ class TroveAutomationService : AccessibilityService() {
         android.util.Log.i(
             tag,
             "connected: eventTypes=${info.eventTypes} feedback=${info.feedbackType} " +
-                "canRetrieve=${info.canRetrieveWindowContent} caps=${info.capabilities}"
+                "canRetrieve=${
+                info.capabilities and
+                    android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT != 0
+            } caps=${info.capabilities}"
         )
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
