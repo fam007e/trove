@@ -137,7 +137,13 @@ object NetworkConnectionFactory {
     }
 
     private fun connectSmb(spec: ConnectionSpec): Result<FileItem> {
-        val base = jcifs.context.BaseContext(jcifs.config.BaseConfiguration(true))
+        // SMB1 has no secure negotiation, so a man in the middle can force a client down to it.
+        // Refuse it; SMB 2.0.2 is the floor every maintained NAS and Windows since Vista speaks.
+        val props = java.util.Properties().apply {
+            setProperty("jcifs.smb.client.minVersion", "SMB202")
+            setProperty("jcifs.smb.client.maxVersion", "SMB311")
+        }
+        val base = jcifs.context.BaseContext(jcifs.config.PropertyConfiguration(props))
         val ctx = base.withCredentials(
             jcifs.smb.NtlmPasswordAuthenticator(null, spec.user, spec.password)
         )
