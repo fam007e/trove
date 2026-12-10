@@ -750,7 +750,6 @@ class BrowseActivity : AppCompatActivity(),
      * to the system "All files access" panel until granted.
      */
     private fun ensureAllFilesAccess() {
-        if (android.os.Build.VERSION.SDK_INT < 30) return
         if (android.os.Environment.isExternalStorageManager()) return
 
         androidx.appcompat.app.AlertDialog.Builder(this)

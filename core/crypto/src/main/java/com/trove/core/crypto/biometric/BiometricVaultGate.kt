@@ -1,7 +1,6 @@
 package com.trove.core.crypto.biometric
 
 import android.content.Context
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.biometric.BiometricManager
@@ -54,9 +53,7 @@ object BiometricVaultGate {
             .setKeySize(KEY_SIZE)
             .setUserAuthenticationRequired(true)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            builder.setInvalidatedByBiometricEnrollment(true)
-        }
+        builder.setInvalidatedByBiometricEnrollment(true)
 
         val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         keyGenerator.init(builder.build())

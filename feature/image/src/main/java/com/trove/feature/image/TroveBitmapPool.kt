@@ -1,7 +1,6 @@
 package com.trove.feature.image
 
 import android.graphics.Bitmap
-import android.os.Build
 import android.util.Log
 import java.util.NavigableMap
 import java.util.TreeMap
@@ -87,11 +86,7 @@ class TroveBitmapPool(
     }
 
     private fun Bitmap.allocationByteCountCompat(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            allocationByteCount
-        } else {
-            byteCount
-        }
+        return allocationByteCount
     }
 
     private fun getBytesPerPixel(config: Bitmap.Config): Int {

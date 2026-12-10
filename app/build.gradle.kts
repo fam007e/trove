@@ -35,6 +35,17 @@ android {
         versionCode = providers.gradleProperty("trove.versionCode").getOrElse("1").toInt()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // 32-bit (armeabi-v7a, covers ARMv7/ARMv8-in-AArch32 devices) and 64-bit (arm64-v8a,
+        // all ARMv8+ devices). x86/x86_64 native libraries from dependencies are not shipped.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+    }
+
+    // AGP otherwise embeds a Google-key-encrypted dependency list in the APK signing block.
+    // It is an opaque binary blob: F-Droid rejects it and it makes the APK unreproducible.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     signingConfigs {
@@ -105,7 +116,6 @@ android {
 dependencies {
     implementation(libs.androidxCoreKtx)
     implementation(libs.androidxWorkRuntime)
-    implementation(libs.conscryptAndroid)
     implementation(libs.shizukuApi)
     implementation(libs.shizukuProvider)
 

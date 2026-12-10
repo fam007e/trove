@@ -4,7 +4,6 @@ import android.app.AlertDialog
 import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import android.view.View
@@ -298,7 +297,7 @@ class TrovePlayerActivity : AppCompatActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Enter Picture-in-Picture mode for videos if supported
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        run {
             val ctrl = controller
             if (ctrl != null && ctrl.isPlaying) {
                 try {

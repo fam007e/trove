@@ -33,7 +33,6 @@ dependencies {
     // Crypto libraries
     implementation(libs.bouncycastleProv)
     implementation(libs.jbcrypt)
-    implementation(libs.conscryptAndroid)
 
     testImplementation(libs.junit)
 }
