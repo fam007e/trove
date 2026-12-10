@@ -2,6 +2,7 @@ package com.trove.ui.browse
 
 import android.content.Context
 import android.text.InputType
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
@@ -46,14 +47,22 @@ object VaultDialog {
         }
         val first = field("Passphrase")
         val second = field("Repeat passphrase")
+        val biometricReady = knownId != null && VaultBiometrics.available(context) &&
+            VaultBiometrics.isEnrolled(context, knownId)
+        // The off-switch. Turning biometrics off takes effect with a correct passphrase, so a
+        // stray tap cannot silently lock the owner out of the quick path, and a borrowed unlocked
+        // phone cannot be used to remove it without the passphrase.
+        val biometricToggle = if (biometricReady) CheckBox(context).apply {
+            text = "Allow biometric unlock"
+            isChecked = true
+        } else null
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 16, 48, 0)
             addView(first)
             if (!exists) addView(second)
+            biometricToggle?.let { addView(it) }
         }
-        val biometricReady = knownId != null && VaultBiometrics.available(context) &&
-            VaultBiometrics.isEnrolled(context, knownId)
         val builder = AlertDialog.Builder(context)
             .setTitle(if (exists) "Unlock vault" else "Create vault")
             .setMessage(
@@ -77,6 +86,11 @@ object VaultDialog {
                     when (result) {
                         is Result.Success -> {
                             onUnlocked(result.value)
+                            if (biometricToggle != null && !biometricToggle.isChecked && knownId != null) {
+                                VaultBiometrics.forget(context, knownId)
+                                toast(context, "Biometric unlock turned off for this vault")
+                                return@launch
+                            }
                             offerBiometrics(activity, scope, directory, passphrase, knownId)
                         }
                         is Result.Failure -> toast(context, "Vault: ${result.exception.message}")
