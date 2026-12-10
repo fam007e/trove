@@ -26,57 +26,11 @@ import java.io.File
  */
 class TroveHomeFragment : Fragment() {
 
-    /**
-     * TEMP diagnostics: if the main thread is still wedged 3s after a card
-     * click, dump every thread's stack to /sdcard/trove-anr.txt (readable
-     * through Trove's own editor) so the freeze point is visible without adb.
-     */
-    private fun armWatchdog() {
-        // Dump from a BACKGROUND thread: if the main thread is blocked, a
-        // main-looper delayed runnable would never fire.
-        Thread {
-            try {
-                Thread.sleep(3000)
-                val sb = StringBuilder("ANR dump:\n")
-                Thread.getAllStackTraces().forEach { (t, st) ->
-                    if (t == Thread.currentThread() || st.size > 8) {
-                        sb.append("=== ${t.name} (${t.state}) ===\n")
-                        st.take(30).forEach { frame -> sb.append("  at $frame\n") }
-                    }
-                }
-                java.io.File(
-                    Environment.getExternalStorageDirectory(),
-                    "trove-anr.txt"
-                ).writeText(sb.toString())
-            } catch (_: Exception) { }
-        }.start()
-    }
-
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        // TEMP diagnostics: device logcat is flooded by kernel spam, so capture
-        // crashes to a file readable through Trove's own text editor.
-        Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            try {
-                java.io.File(
-                    Environment.getExternalStorageDirectory(),
-                    "trove-crash.txt"
-                ).appendText("thread=${t.name}\n${android.util.Log.getStackTraceString(e)}\n\n")
-            } catch (_: Exception) { }
-        }
-        // TEMP diagnostics: device logcat is flooded by kernel spam, so capture
-        // crashes to a file we can read back through the text editor.
-        Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            try {
-                java.io.File(
-                    Environment.getExternalStorageDirectory(),
-                    "trove-crash.txt"
-                ).appendText("thread=${t.name}\n${android.util.Log.getStackTraceString(e)}\n\n")
-            } catch (_: Exception) { }
-        }
         val context = requireContext()
         val scroll = android.widget.ScrollView(context).apply {
             setBackgroundColor(Color.parseColor("#2E3440"))
@@ -196,7 +150,6 @@ class TroveHomeFragment : Fragment() {
                 addView(subView)
                 setOnClickListener {
                     Toast.makeText(context, "Opening $label…", Toast.LENGTH_SHORT).show()
-                    armWatchdog()
                     val act = activity as? com.trove.ui.browse.BrowseActivity
                     if (act != null) {
                         act.openTabFromHome(item, label)
