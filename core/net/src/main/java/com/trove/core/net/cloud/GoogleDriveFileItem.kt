@@ -9,6 +9,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
@@ -56,6 +57,10 @@ class GoogleDriveFileItem(
 ) : FileItem {
 
     companion object {
+        private const val UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3"
+        /** Drive allows far more; the cap keeps the temp file within what a phone can spool. */
+        private const val MAX_UPLOAD = 2L * 1024 * 1024 * 1024
+
         private const val API_BASE = "https://www.googleapis.com/drive/v3"
         private const val FOLDER_MIME = "application/vnd.google-apps.folder"
         private const val FIELDS = "files(id,name,mimeType,size,modifiedTime,parents)"
@@ -158,11 +163,32 @@ class GoogleDriveFileItem(
     }
 
     override suspend fun openOutputStream(append: Boolean): Result<OutputStream> {
-        // Drive API uses multipart upload; a streaming OutputStream is not
-        // straightforward. For now, callers should use createFile + write.
-        return Result.Failure(UnsupportedOperationException(
-            "Google Drive uses upload API — use createFile() instead"
-        ))
+        if (isDirectory) return Result.Failure(UnsupportedOperationException("$name is a folder"))
+        if (append) return Result.Failure(UnsupportedOperationException("Google Drive cannot append to a file"))
+        val id = fileId
+        return Result.Success(
+            BufferedUploadStream(MAX_UPLOAD, "Google Drive") { file -> uploadContent(id, file) }
+        )
+    }
+
+    /**
+     * Replaces the contents of an existing file (the empty placeholder made by createFile) with
+     * a resumable upload: one request opens the session, one PUT sends the bytes.
+     */
+    private suspend fun uploadContent(id: String, file: java.io.File) = withContext(Dispatchers.IO) {
+        val session = httpClient.patch("$UPLOAD_BASE/files/$id?uploadType=resumable") {
+            header("Authorization", authHeader())
+            header("X-Upload-Content-Length", file.length().toString())
+            contentType(ContentType.Application.Json)
+            setBody("{}")
+        }
+        val location = session.headers["Location"]
+            ?: throw java.io.IOException("Google Drive did not return an upload address")
+        httpClient.put(location) {
+            header("Authorization", authHeader())
+            setBody(fileBody(file))
+        }
+        Unit
     }
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {

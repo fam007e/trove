@@ -40,6 +40,9 @@ class OneDriveFileItem(
 ) : FileItem {
 
     companion object {
+        /** Graph simple upload (PUT .../content) is limited to 250 MB. */
+        private const val MAX_SIMPLE_UPLOAD = 250L * 1024 * 1024
+
         private const val GRAPH_BASE = "https://graph.microsoft.com/v1.0/me/drive"
 
         fun root(tokenEngine: OAuthTokenEngine): OneDriveFileItem {
@@ -107,7 +110,21 @@ class OneDriveFileItem(
     }
 
     override suspend fun openOutputStream(append: Boolean): Result<OutputStream> {
-        return Result.Failure(UnsupportedOperationException("OneDrive uses upload API — use createFile()"))
+        if (isDirectory) return Result.Failure(UnsupportedOperationException("$name is a folder"))
+        if (append) return Result.Failure(UnsupportedOperationException("OneDrive cannot append to a file"))
+        val id = itemId
+        return Result.Success(
+            BufferedUploadStream(MAX_SIMPLE_UPLOAD, "OneDrive") { file -> uploadContent(id, file) }
+        )
+    }
+
+    /** Replaces the contents of an existing item (the empty placeholder made by createFile). */
+    private suspend fun uploadContent(id: String, file: java.io.File) = withContext(Dispatchers.IO) {
+        httpClient.put("$GRAPH_BASE/items/$id/content") {
+            header("Authorization", authHeader())
+            setBody(fileBody(file))
+        }
+        Unit
     }
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {

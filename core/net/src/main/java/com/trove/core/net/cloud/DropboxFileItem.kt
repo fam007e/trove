@@ -44,6 +44,9 @@ class DropboxFileItem(
 ) : FileItem {
 
     companion object {
+        /** /files/upload takes one request of at most 150 MB. */
+        private const val MAX_SIMPLE_UPLOAD = 150L * 1024 * 1024
+
         private const val RPC_BASE = "https://api.dropboxapi.com/2/files"
         private const val CONTENT_BASE = "https://content.dropboxapi.com/2/files"
 
@@ -129,7 +132,32 @@ class DropboxFileItem(
     }
 
     override suspend fun openOutputStream(append: Boolean): Result<OutputStream> {
-        return Result.Failure(UnsupportedOperationException("Dropbox uses upload API — use createFile()"))
+        if (isDirectory) return Result.Failure(UnsupportedOperationException("$name is a folder"))
+        if (append) return Result.Failure(UnsupportedOperationException("Dropbox cannot append to a file"))
+        val target = path
+        return Result.Success(
+            BufferedUploadStream(MAX_SIMPLE_UPLOAD, "Dropbox") { file -> uploadContent(target, file) }
+        )
+    }
+
+    /** Replaces the contents of an existing file (the empty placeholder made by createFile). */
+    private suspend fun uploadContent(target: String, file: java.io.File) = withContext(Dispatchers.IO) {
+        // The header must be ASCII: escape every non-ASCII character as \uXXXX.
+        val arg = buildString {
+            for (ch in JSONObject().apply {
+                put("path", target)
+                put("mode", "overwrite")
+                put("mute", true)
+            }.toString()) {
+                if (ch.code < 128) append(ch) else append("\\u%04x".format(ch.code))
+            }
+        }
+        httpClient.post("$CONTENT_BASE/upload") {
+            header("Authorization", authHeader())
+            header("Dropbox-API-Arg", arg)
+            setBody(fileBody(file))
+        }
+        Unit
     }
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
