@@ -73,13 +73,19 @@ class FileRowView(ctx: Context) : View(ctx) {
         }
 
     /** "size • date" line, built once per bind instead of on every frame. */
-    private var metaText: String? = null
+    private var metaText: String = ""
+
+    /** Runs when the bound data changes (not while drawing), so draw never builds strings. */
+    private fun refreshMeta(fi: FileItem?) {
+        metaText = if (fi == null) "" else
+            "${formatSize(displaySize ?: fi.size)}  •  ${dateFormatter.format(Date(fi.lastModified))}"
+    }
 
     var item: FileItem? = null
         set(v) {
             field = v
             contentDescription = v?.name
-            metaText = null
+            refreshMeta(v)
             // Dynamic icon tint based on item type
             iconPaint.color = when {
                 v == null -> colorNord3
@@ -107,7 +113,7 @@ class FileRowView(ctx: Context) : View(ctx) {
         set(v) {
             if (field != v) {
                 field = v
-                metaText = null
+                refreshMeta(item)
                 invalidate()
             }
         }
@@ -256,11 +262,7 @@ class FileRowView(ctx: Context) : View(ctx) {
         c.drawText(ellipsizedName.toString(), textLeft, height / 2f - context.dp(2f), namePaint)
 
         // Meta (Size and Date)
-        val meta = metaText ?: run {
-            val shownSize = displaySize ?: fi.size
-            "${formatSize(shownSize)}  •  ${dateFormatter.format(Date(fi.lastModified))}"
-        }.also { metaText = it }
-        c.drawText(meta, textLeft, height / 2f + context.dp(17f), metaPaint)
+        c.drawText(metaText, textLeft, height / 2f + context.dp(17f), metaPaint)
     }
 
     /** Grid cell: icon tile centered top, name below, count/badge overlaid. */
