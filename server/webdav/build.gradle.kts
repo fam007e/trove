@@ -26,6 +26,8 @@ dependencies {
     implementation(libs.androidxCoreKtx)
     implementation(libs.jbcrypt)
     implementation(libs.bouncycastleProv)
+
+    testImplementation(libs.junit)
     implementation(project(":core:fs"))
     implementation(project(":core:crypto"))
     implementation(project(":server:ftp"))
