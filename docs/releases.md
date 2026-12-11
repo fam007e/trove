@@ -40,14 +40,13 @@ GitHub Release published
 
 Rebuild the same tag locally (`scripts/ci_reproducibility_test.sh`) and compare against the CI artifact with `scripts/verify_repro.sh` — strip `META-INF/` zip entries before diffing (signatures differ by design; everything else must match bit-for-bit).
 
-## First-release checklist
+## Release checklist (`v2026.12.11`)
 
-1. `gh repo create trove --public --source=. --push` (repository has no remote until this).
-2. Verify Actions run on `main` is green (see [workflows](workflows.md)).
-3. Tag the first release: `git tag vYYYY.MM.DD && git push origin vYYYY.MM.DD`.
-4. Download the unsigned artifact, run `scripts/sign-release.sh`, confirm the published release carries APK + `SHA256SUMS` + `.gpgsig` files.
-5. Add the first `Builds:` entry to `metadata/com.trove.app.yml` matching the tag exactly (template is inline in that file).
-6. Repo Settings → Pages → **Build and deployment source: GitHub Actions** — the [pages workflow](workflows.md) then publishes the docs on the next `main` push (or run it once manually via *Run workflow*).
+1. Ensure PR checks and Actions on `main` are green (see [workflows](workflows.md)).
+2. Verify `metadata/com.trove.app.yml` has the `Builds:` entry matching the tag (`v2026.12.11` / `20261211`) and `CHANGELOG.md` is up to date.
+3. Tag and push the release: `git tag v2026.12.11 && git push origin v2026.12.11`.
+4. Download the unsigned artifact from `release.yml`, run `scripts/sign-release.sh`, and confirm the published GitHub Release carries the APK + `SHA256SUMS` + `.gpgsig` files.
+5. Repo Settings → Pages → **Build and deployment source: GitHub Actions** — the [pages workflow](workflows.md) publishes `docs/` on `main` pushes (or run manually via *Run workflow*).
 
 ## Identity chain
 

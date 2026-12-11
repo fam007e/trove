@@ -57,9 +57,10 @@ Prerequisites:
 Release/versioned builds are stamped from the tag scheme (`vYYYY.MM.DD` → `versionCode YYYYMMDD`); builds without the properties fall back to deterministic dev defaults:
 
 ```bash
-./gradlew assembleRelease \
-  -Ptrove.versionCode=20261121 \
-  -Ptrove.versionName=0.0.0-dev
+./gradlew clean assembleRelease \
+  -Ptrove.versionCode=20261211 \
+  -Ptrove.versionName="v2026.12.11" \
+  --no-daemon
 ```
 
 Details, gotchas and the reproducibility contract: [docs/building.md](docs/building.md).

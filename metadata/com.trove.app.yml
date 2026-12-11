@@ -25,17 +25,15 @@ RepoType: git
 Repo: https://github.com/fam007e/trove.git
 
 Builds:
-  # First build entry is added when the first tag is packaged. The versioning
-  # scheme is tag-derived (vYYYY.MM.DD -> versionCode YYYYMMDD, monotonic,
-  # int32-safe until year 9999) — never cut two releases on the same day.
-  # Template for the first entry (tag vYYYY.MM.DD):
-  #   - versionName: YYYY.MM.DD
-  #     versionCode: YYYYMMDD
-  #     commit: vYYYY.MM.DD
-  #     subdir: app
-  #     gradle:
-  #       - assembleRelease
-  #     output: app/build/outputs/apk/release/app-release-unsigned.apk
+  - versionName: v2026.12.11
+    versionCode: 20261211
+    commit: v2026.12.11
+    subdir: app
+    gradle:
+      - assembleRelease
+    output: app/build/outputs/apk/release/app-release-unsigned.apk
+  # The versioning scheme is tag-derived (vYYYY.MM.DD -> versionCode YYYYMMDD,
+  # monotonic, int32-safe until year 9999) — never cut two releases on the same day.
   # Do NOT add a prebuild that turns minification off: the upstream release is built
   # with R8, so an unminified F-Droid build could never match it byte for byte.
 

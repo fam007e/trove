@@ -19,6 +19,13 @@ Trigger: push/PR to `main` (concurrency-canceled per ref).
 
 Note: builds without tag properties use the deterministic dev fallback (`0.0.0-dev` / versionCode 1) — see [Building → Version stamping](building.md#version-stamping).
 
+## `pr-checks.yml` — PR Rules & Lint
+
+Trigger: `pull_request` targeting `main` (`opened`, `edited`, `synchronize`, `reopened`), `permissions: contents: read`.
+
+- **PR Title, Body & Diff Hygiene**: Enforces Conventional Commit PR titles, non-empty descriptions, no unresolved conflict markers, and blocks `.mimosa/`, `.jks`, `.keystore`, `.p12`, or `local.properties` in PR diffs.
+- **Android Lint**: Runs `./gradlew lintDebug --continue` on JDK 21 and uploads HTML lint reports on failure.
+
 ## `release.yml` — Release build
 
 Trigger: push of a `v*` tag.
