@@ -27,11 +27,11 @@ No telemetry, no analytics, no tracking SDKs.
 
 `:core:crypto` implements a chunked **AES-256-GCM** streaming AEAD format with **Argon2id** key derivation. A stream is accepted only if it ends in an authenticated final chunk, and unlocking verifies the passphrase. Create or unlock a vault from the overflow menu.
 
-Limits: file and folder names and sizes are not encrypted; there is no passphrase recovery; viewers and sharing are disabled inside a vault (copy the file out first); biometric unlock is implemented (`BiometricVaultGate`) but not wired to the UI.
+Limits: file and folder names and sizes are not encrypted; there is no passphrase recovery; viewers and sharing are disabled inside a vault (copy the file out first); biometric unlock is optional per vault: enrolled from the unlock dialog and removable there with the "Allow biometric unlock" box plus the passphrase.
 
 ## Network trust
 
-Servers use a per-install random password. FTP and WebDAV are unencrypted. The SFTP client pins host keys on first use. Saved passwords and OAuth tokens are sealed with the Android Keystore.
+Servers use a per-install random password. FTP is unencrypted (use SFTP when you need encryption). WebDAV serves HTTPS only, with a self-signed P-256 certificate created on first start (valid 397 days, renewed automatically, private key kept in app-private storage); the server dialog shows its SHA-256 fingerprint, which a client must display before you accept the certificate. The SFTP client pins host keys on first use. Saved passwords and OAuth tokens are sealed with the Android Keystore.
 
 ## Cleaner & root shell
 
@@ -50,7 +50,7 @@ Deletes default to a recycle bin (`.TroveTrash` + a restore index `.trove_trash_
 
 ## Embedded servers
 
-FTP (2121), WebDAV (8080) and SFTP (2222) servers run **only** when explicitly toggled from the ⋮ menu, show state as checkable menu entries, and are stopped the same way. They bind for the duration of the session and are never started on boot.
+FTP (2121), WebDAV (HTTPS, 8443) and SFTP (2222) servers run **only** when explicitly toggled from the ⋮ menu, show state as checkable menu entries, and are stopped the same way. They bind for the duration of the session and are never started on boot.
 
 ## SAF & Android/data
 

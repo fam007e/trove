@@ -16,7 +16,7 @@ Trove is 16 decoupled Gradle modules over one virtual filesystem abstraction. No
 | `:core:fs` | `FileItem` interface + `LocalFileItem`, `ScopedFileItem`, path canonicalization, `Result` |
 | `:core:net` | FTP, SFTP (MINA SSHD), SMB, WebDAV clients; cloud backends (Drive, Dropbox, OneDrive, MediaFire, TeraBox); OAuth PKCE engine |
 | `:core:crypto` | `TrveChunked*` AES-256-GCM streaming vault, Argon2id key derivation, biometric auth, EncFS config parsing, `VaultFileItem` |
-| `:server:ftp` / `:server:webdav` / `:server:sftp` | Embedded background servers (ports 2121 / 8080 / 2222), started explicitly from the ⋮ menu |
+| `:server:ftp` / `:server:webdav` / `:server:sftp` | Embedded background servers (ports 2121 / 8443 (HTTPS) / 2222), started explicitly from the ⋮ menu |
 | `:privilege` | `TrovePrivilegedService` — Shizuku user service with AIDL surface (`stat`, `listFiles`, `openFile`, `rename`, `delete`, `mkdir`) and caller-UID validation |
 | `:feature:archive` | 7-Zip-JBinding fork engine; browse-inside, create, extract (ZIP, 7Z, TAR, GZ, BZ2, XZ, RAR) |
 | `:feature:image` | Bounds-first decoding, bitmap pooling, EXIF orientation |

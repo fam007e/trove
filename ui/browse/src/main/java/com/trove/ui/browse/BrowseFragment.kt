@@ -694,13 +694,26 @@ class BrowseFragment : Fragment() {
             val (scheme, port) = when (label) {
                 "FTP" -> "ftp" to 2121
                 "SFTP" -> "sftp" to 2222
-                else -> "http" to 8080
+                else -> "https" to com.trove.server.webdav.WebDavServerService.DEFAULT_PORT
             }
             val host = withContext(Dispatchers.IO) { localIpv4() } ?: "<device IP>"
+            val note = when (scheme) {
+                "sftp" -> ""
+                "https" -> {
+                    // Self-signed: the client will warn. Accept only if it shows this fingerprint.
+                    val fingerprint = withContext(Dispatchers.IO) {
+                        com.trove.server.webdav.ServerCertificate
+                            .loadOrCreate(com.trove.server.webdav.WebDavServerService.certificateDir(ctx))
+                            .fingerprintSha256
+                    }
+                    "\n\nEncrypted with a self-signed certificate. Your client will warn about it; " +
+                        "accept it only if it shows this SHA-256 fingerprint:\n$fingerprint"
+                }
+                else -> "\n\nNot encrypted. Use only on a network you trust."
+            }
             AlertDialog.Builder(ctx)
                 .setTitle("$label server")
-                .setMessage("$scheme://$host:$port\nUser: ${login.user}\nPassword: ${login.password}" +
-                    if (scheme == "sftp") "" else "\n\nNot encrypted. Use only on a network you trust.")
+                .setMessage("$scheme://$host:$port\nUser: ${login.user}\nPassword: ${login.password}$note")
                 .setPositiveButton("OK", null)
                 .show()
         }

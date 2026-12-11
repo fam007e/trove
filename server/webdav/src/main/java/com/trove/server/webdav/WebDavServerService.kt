@@ -21,13 +21,19 @@ import java.io.File
 import org.mindrot.jbcrypt.BCrypt
 
 class WebDavServerService : Service() {
-    companion object { @Volatile var running = false }
+    companion object {
+        @Volatile var running = false
+        const val DEFAULT_PORT = 8443
+
+        /** Where the TLS identity lives; shared with the UI so it can show the fingerprint. */
+        fun certificateDir(context: android.content.Context): File = File(context.filesDir, "webdav-tls")
+    }
     private var server: NettyApplicationEngine? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ServerForeground.enter(this, 8080, "WebDAV server running")
-        val port = intent?.getIntExtra("port", 8080) ?: 8080
+        ServerForeground.enter(this, DEFAULT_PORT, "WebDAV (HTTPS) server running")
+        val port = intent?.getIntExtra("port", DEFAULT_PORT) ?: DEFAULT_PORT
         val rootPath = intent?.getStringExtra("rootPath") ?: "/sdcard"
         
         if (server == null) {
@@ -41,7 +47,21 @@ class WebDavServerService : Service() {
         ServerLogin.getOrCreate(this)
         val credentialManager = CredentialManager(this)
         val rootFile = LocalFileItem(File(rootPath))
-        server = embeddedServer(Netty, port = port, host = "0.0.0.0") {
+        // HTTPS only: the Basic-auth password never crosses the network in the clear.
+        val identity = ServerCertificate.loadOrCreate(certificateDir(this))
+        val keyPassword = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) }
+            .joinToString("") { "%02x".format(it) }.toCharArray()
+        val environment = applicationEngineEnvironment {
+            sslConnector(
+                keyStore = identity.toKeyStore(keyPassword),
+                keyAlias = ServerCertificate.ALIAS,
+                keyStorePassword = { keyPassword },
+                privateKeyPassword = { keyPassword },
+            ) {
+                this.port = port
+                this.host = "0.0.0.0"
+            }
+            module {
             install(Authentication) {
                 basic("webdav") {
                     realm = "Trove WebDAV"
@@ -61,8 +81,10 @@ class WebDavServerService : Service() {
                     configureWebDavRoutes(rootFile)
                 }
             }
-        }.start(wait = false)
-        Log.i("WebDavServer", "Server started on port $port")
+            }
+        }
+        server = embeddedServer(Netty, environment).start(wait = false)
+        Log.i("WebDavServer", "HTTPS server started on port $port, certificate ${identity.fingerprintSha256}")
     }
 
     override fun onDestroy() {

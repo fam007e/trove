@@ -824,7 +824,7 @@ class BrowseActivity : AppCompatActivity(),
         val servers = menu.addSubMenu("Servers")
         servers.add(0, 6, 0, "FTP (port 2121)")
             .setCheckable(true).isChecked = com.trove.server.ftp.FtpServerService.running
-        servers.add(0, 7, 0, "WebDAV (port 8080)")
+        servers.add(0, 7, 0, "WebDAV (HTTPS, port 8443)")
             .setCheckable(true).isChecked = com.trove.server.webdav.WebDavServerService.running
         servers.add(0, 8, 0, "SFTP (port 2222)")
             .setCheckable(true).isChecked = com.trove.server.sftp.SftpServerService.running
