@@ -13,9 +13,62 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <!-- Lets AppControl hand an app to the system uninstaller (ACTION_DELETE). The system
+         shows its own confirmation; Trove never uninstalls silently. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!-- Scheduler: persisted periodic job, and notifications (runtime permission on Android 13+). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application>
         <activity
             android:name="com.trove.feature.cleaner.TroveCleanerActivity"
+            android:exported="false"
+            android:theme="@style/TroveTheme" />
+
+        <activity
+            android:name="com.trove.feature.cleaner.SqueezerActivity"
+            android:exported="false"
+            android:theme="@style/TroveTheme" />
+
+        <activity
+            android:name="com.trove.feature.cleaner.SwiperActivity"
+            android:exported="false"
+            android:theme="@style/TroveTheme" />
+
+        <activity
+            android:name="com.trove.feature.cleaner.SchedulerActivity"
+            android:exported="false"
+            android:theme="@style/TroveTheme" />
+
+        <!-- Uninstall watcher. System broadcasts reach non-exported receivers. -->
+        <receiver
+            android:name="com.trove.feature.cleaner.watcher.PackageRemovedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_FULLY_REMOVED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name="com.trove.feature.cleaner.scheduler.CleanerJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <activity
+            android:name="com.trove.feature.cleaner.AppControlActivity"
+            android:exported="false"
+            android:theme="@style/TroveTheme" />
+
+        <activity
+            android:name="com.trove.feature.cleaner.SpaceReportActivity"
+            android:exported="false"
+            android:theme="@style/TroveTheme" />
+
+        <activity
+            android:name="com.trove.feature.cleaner.StorageAnalyzerActivity"
             android:exported="false"
             android:theme="@style/TroveTheme" />
 

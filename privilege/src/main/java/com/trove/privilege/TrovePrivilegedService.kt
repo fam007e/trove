@@ -102,7 +102,7 @@ class TrovePrivilegedService(context: Context) : ITrovePrivileged.Stub() {
     override fun delete(path: String): Boolean {
         enforceCaller()
         val canonicalPath = getCanonicalPath(path)
-        return File(canonicalPath).deleteRecursively()
+        return com.trove.core.fs.SafeDelete.deleteTree(File(canonicalPath))
     }
 
     override fun mkdir(path: String): Boolean {

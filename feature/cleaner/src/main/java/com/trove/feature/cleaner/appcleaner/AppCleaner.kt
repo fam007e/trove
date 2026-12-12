@@ -89,8 +89,10 @@ class AppCleaner(private val context: Context, private val shell: RootShell?) {
             }
             val internalBytes = if (viaRoot) internalSizes[pkg] ?: 0L else -1L
 
-            // Nothing to clean: don't pad the list with zero rows.
-            if (publicBytes <= 0 && internalBytes <= 0) continue
+            // With root a zero row really means nothing to clean. Without root every size is
+            // unknown (Android 11+ hides Android/data from java.io), so dropping zero rows would
+            // empty the list and leave nothing to hand to the accessibility automation.
+            if (viaRoot && publicBytes <= 0 && internalBytes <= 0) continue
 
             targets += AppCacheTarget(
                 packageName = pkg,
@@ -153,7 +155,13 @@ class AppCleaner(private val context: Context, private val shell: RootShell?) {
                     failed.add("${target.packageName} (private): su exit ${privateResult.exitCode}")
                 }
 
-                if (ok) freed += target.totalKnownBytes
+                // The sweep hides per-file errors (a cache an app is rewriting can refuse to go),
+                // so report what really disappeared: size before minus size left.
+                if (ok) {
+                    val left = remainingCacheBytes(shell, target.packageName)
+                    freed += if (left >= 0) (target.totalKnownBytes - left).coerceAtLeast(0) else target.totalKnownBytes
+                    if (left > 0) failed.add("${target.packageName}: ${left / 1024} KB could not be removed (in use?)")
+                }
             } else {
                 try {
                     File(publicAppDir(target.packageName), "cache").let {
@@ -190,6 +198,23 @@ class AppCleaner(private val context: Context, private val shell: RootShell?) {
             if (pkg.isNotEmpty()) byPkg[pkg] = (byPkg[pkg] ?: 0L) + bytes
         }
         return byPkg
+    }
+
+    /**
+     * Bytes still in the app's cache dirs after a sweep; -1 when it could not be measured.
+     * Only dirs that still hold an entry are measured, so the empty directory itself
+     * (which `du` counts as a block) never shows up as "left over".
+     */
+    private suspend fun remainingCacheBytes(sh: RootShell, pkg: String): Long = try {
+        val dirs = listOf(CachePaths.mediaBase(pkg), CachePaths.privateBase(pkg))
+            .flatMap { base -> listOf("cache", "code_cache").map { PackageNameValidator.shellQuote("$base/$it") } }
+        val result = sh.exec(
+            "for d in ${dirs.joinToString(" ")}; do [ -d \"\$d\" ] && " +
+                "[ -n \"\$(find \"\$d\" -mindepth 1 -print -quit 2>/dev/null)\" ] && du -sk \"\$d\" 2>/dev/null; done; true"
+        )
+        if (result.exitCode != 0) -1L else ShellProtocol.parseDuListing(result.stdout).values.sum()
+    } catch (e: Exception) {
+        -1L
     }
 
     /** java.io walk of the FUSE-visible public caches (non-root path). */

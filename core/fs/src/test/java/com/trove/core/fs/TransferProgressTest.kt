@@ -1,5 +1,6 @@
 package com.trove.core.fs
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -49,7 +50,9 @@ class TransferProgressTest {
             override fun onBytes(count: Long) { job.cancel() }
         }
 
-        job = launch(Dispatchers.IO) { copyInto(LocalFileItem(big), LocalFileItem(dest), "big.bin", listener) }
+        job = launch(Dispatchers.IO, start = CoroutineStart.LAZY) { copyInto(LocalFileItem(big), LocalFileItem(dest), "big.bin", listener) }
+        // LAZY + start(): the listener may cancel on the very first chunk, so `job` must be assigned before it runs.
+        job.start()
         job.join()
 
         assertTrue(job.isCancelled)
@@ -67,7 +70,9 @@ class TransferProgressTest {
             override fun onBytes(count: Long) { job.cancel() }
         }
 
-        job = launch(Dispatchers.IO) { copyInto(LocalFileItem(src), LocalFileItem(dest), "tree", listener) }
+        job = launch(Dispatchers.IO, start = CoroutineStart.LAZY) { copyInto(LocalFileItem(src), LocalFileItem(dest), "tree", listener) }
+        // LAZY + start(): the listener may cancel on the very first chunk, so `job` must be assigned before it runs.
+        job.start()
         job.join()
 
         assertTrue(job.isCancelled)
@@ -85,10 +90,12 @@ class TransferProgressTest {
         val listener = object : TransferListener {
             override fun onBytes(count: Long) { job.cancel() }
         }
-        job = launch(Dispatchers.IO) {
+        job = launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             copyInto(LocalFileItem(file), LocalFileItem(dest), "keep.bin", listener)
                 .flatMap { copied -> LocalFileItem(file).delete().map { copied } }
         }
+        // LAZY + start(): the listener may cancel on the very first chunk, so `job` must be assigned before it runs.
+        job.start()
         job.join()
         assertTrue(file.exists())
         assertFalse(File(dest, "keep.bin").exists())

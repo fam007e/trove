@@ -30,6 +30,15 @@ class CorpseScannerTest {
     }
 
     @Test
+    fun `dot-less folders are never corpses`() {
+        // A real application id always has a dot; these are the user's folders, not app leftovers.
+        assertFalse(scanner.isCorpseCandidate("Backup", installed))
+        assertFalse(scanner.isCorpseCandidate("MyPhotos", installed))
+        assertFalse(scanner.isCorpseCandidate("cache", installed))
+        assertFalse(scanner.isCorpseCandidate("local", installed))
+    }
+
+    @Test
     fun `non-package directory names are skipped outright`() {
         // Any name that couldn't be a package is ignored even when unknown:
         assertFalse(scanner.isCorpseCandidate(".cache", installed))

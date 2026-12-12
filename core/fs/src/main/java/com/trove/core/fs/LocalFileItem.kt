@@ -113,7 +113,7 @@ class LocalFileItem(private val file: File) : FileItem {
 
     override suspend fun delete(): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            if (file.deleteRecursively()) {
+            if (SafeDelete.deleteTree(file)) {
                 Result.Success(Unit)
             } else {
                 Result.Failure(IOException("Failed to delete file/directory"))

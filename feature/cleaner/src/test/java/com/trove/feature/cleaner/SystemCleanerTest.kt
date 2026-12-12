@@ -128,6 +128,72 @@ class SystemCleanerTest {
     }
 
     @Test
+    fun `standard user folders are never reported even when empty`() {
+        val tmp = tempDir("trove-cleaner-std")
+        try {
+            listOf("DCIM/Camera", "Download", "Pictures/Screenshots", "Documents", ".stfolder", "scrap/leftover")
+                .forEach { File(tmp, it).mkdirs() }
+            val scanner = com.trove.feature.cleaner.systemcleaner.SystemCleanerScanner(shell = null)
+            val paths = scanner.scanUserStorage(filter("empty_dirs"), tmp)!!.map { it.path }
+            for (keep in listOf("DCIM", "DCIM/Camera", "Download", "Pictures", "Pictures/Screenshots", "Documents", ".stfolder")) {
+                assertFalse("$keep must survive", paths.contains(File(tmp, keep).absolutePath))
+            }
+            // A non-standard empty tree is reported whole: parent and child.
+            assertTrue(paths.contains(File(tmp, "scrap").absolutePath))
+            assertTrue(paths.contains(File(tmp, "scrap/leftover").absolutePath))
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a folder holding a symlink is not empty`() {
+        val tmp = tempDir("trove-cleaner-link")
+        try {
+            val target = File(tmp, "real/data.txt").also { it.parentFile!!.mkdirs(); it.writeText("keep") }
+            File(tmp, "holder").mkdirs()
+            java.nio.file.Files.createSymbolicLink(File(tmp, "holder/link").toPath(), File(tmp, "real").toPath())
+            val scanner = com.trove.feature.cleaner.systemcleaner.SystemCleanerScanner(shell = null)
+            val paths = scanner.scanUserStorage(filter("empty_dirs"), tmp)!!.map { it.path }
+            assertFalse(paths.contains(File(tmp, "holder").absolutePath))
+            assertTrue(target.exists())
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `deleting an empty folder never removes files that appeared after the scan`() = kotlinx.coroutines.runBlocking {
+        val tmp = tempDir("trove-cleaner-late")
+        try {
+            File(tmp, "scrap/leftover").mkdirs()
+            val scanner = com.trove.feature.cleaner.systemcleaner.SystemCleanerScanner(shell = null)
+            val items = scanner.scanUserStorage(filter("empty_dirs"), tmp)!!
+            // A file lands in the folder between scan and delete.
+            val late = File(tmp, "scrap/leftover/photo.jpg").also { it.writeText("precious") }
+            val removed = scanner.delete(items)
+            assertTrue("the new file must survive", late.exists())
+            assertEquals("nothing may be removed", 0, removed)
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a chain of empty folders is removed in one pass`() = kotlinx.coroutines.runBlocking {
+        val tmp = tempDir("trove-cleaner-chain")
+        try {
+            File(tmp, "a/b/c").mkdirs()
+            val scanner = com.trove.feature.cleaner.systemcleaner.SystemCleanerScanner(shell = null)
+            val items = scanner.scanUserStorage(filter("empty_dirs"), tmp)!!
+            assertEquals(3, scanner.delete(items))
+            assertFalse(File(tmp, "a").exists())
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `empty dir walk does not count protected children as emptiness`() {
         val tmp = tempDir("trove-cleaner-test-2")
         try {
