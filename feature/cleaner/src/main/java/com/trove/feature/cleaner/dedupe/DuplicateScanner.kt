@@ -153,9 +153,28 @@ class DuplicateScanner(
         return ScanResult(groups, files.size, notes, truncated)
     }
 
-    /** Delete the given duplicates (plain files — no recursion needed). */
-    suspend fun delete(files: List<DupeFile>): Int =
-        files.count { File(it.path).delete() }
+    /**
+     * Deletes [targets], but only those that still have a byte-identical copy
+     * which is not being deleted. Files can change between scan and tap.
+     */
+    suspend fun delete(groups: List<DuplicateGroup>, targets: List<DupeFile>): Int {
+        val doomed = targets.map { it.path }.toSet()
+        var removed = 0
+        for (group in groups) {
+            val survivor = group.files.firstOrNull { it.path !in doomed && File(it.path).isFile } ?: continue
+            for (copy in group.files.filter { it.path in doomed }) {
+                if (sameContent(File(survivor.path), File(copy.path)) && File(copy.path).delete()) removed++
+            }
+        }
+        return removed
+    }
+
+    private fun sameContent(a: File, b: File): Boolean {
+        if (a.length() != b.length() || java.nio.file.Files.isSameFile(a.toPath(), b.toPath())) return false
+        val first = hashFile(a, a.length(), Int.MAX_VALUE) ?: return false
+        return first == hashFile(b, b.length(), Int.MAX_VALUE)
+    }
+
 
     // ---- internals -----------------------------------------------------------
 

@@ -1,7 +1,6 @@
 package com.trove.feature.image
 
 import android.graphics.Bitmap
-import android.os.Build
 import android.util.Log
 import java.util.NavigableMap
 import java.util.TreeMap
@@ -87,19 +86,19 @@ class TroveBitmapPool(
     }
 
     private fun Bitmap.allocationByteCountCompat(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            allocationByteCount
-        } else {
-            byteCount
-        }
+        return allocationByteCount
     }
 
     private fun getBytesPerPixel(config: Bitmap.Config): Int {
         return when (config) {
             Bitmap.Config.ARGB_8888 -> 4
-            Bitmap.Config.RGB_565, Bitmap.Config.ARGB_4444 -> 2
+            Bitmap.Config.RGB_565 -> 2
             Bitmap.Config.ALPHA_8 -> 1
-            else -> 4
+            Bitmap.Config.RGBA_F16 -> 8
+            // ARGB_4444 is deprecated (the system treats it as ARGB_8888 from API 29) but
+            // bitmaps decoded with it on API 26-28 are still 2 bytes per pixel. Matching
+            // by name counts them right without referencing the deprecated entry.
+            else -> if (config.name == "ARGB_4444") 2 else 4
         }
     }
 

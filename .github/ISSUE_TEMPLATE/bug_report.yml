@@ -1,0 +1,64 @@
+name: Bug Report
+description: Report a crash, data-safety issue, or unexpected behavior in Trove
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please avoid posting passwords, tokens, or unredacted session details.
+        For security vulnerabilities, use **Security Advisories** instead of a public issue.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Browse / UI
+        - Vault / Crypto
+        - Network / Cloud (FTP, SFTP, SMB, WebDAV, OAuth)
+        - Embedded Servers (FTP, SFTP, WebDAV)
+        - Cleaner / Dedupe
+        - Archive / Tagger / Viewers
+        - Shizuku / Root Privilege
+        - Build / F-Droid / Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly, including expected vs. actual behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: App version/commit, Android version (minSdk 30+), device model, and Root/Shizuku status if relevant.
+      placeholder: |
+        - App version:
+        - Android version:
+        - Device:
+        - Root / Shizuku: None / Shizuku / Magisk
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Screenshots (Optional)
+      description: Paste relevant logcat output or screenshots (redact any sensitive paths/credentials).

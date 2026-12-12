@@ -7,7 +7,7 @@ title: Building
 ## Prerequisites
 
 - **JDK 21 LTS** (Temurin recommended)
-- **Android SDK**, compileSdk/targetSdk **35**, minSdk **26**
+- **Android SDK**, compileSdk/targetSdk **35**, minSdk **30** (Android 11+)
 - `local.properties` pointing at the SDK (`sdk.dir=…`) — gitignored; without it AGP fails on license checks
 - Gradle wrapper included (Gradle 9.9.0, AGP 9.5.1, Kotlin 2.4.21 — pinned in `gradle/libs.versions.toml`)
 
@@ -26,8 +26,8 @@ Releases are stamped from the git tag by two Gradle properties:
 
 | Property | Source | Example |
 | --- | --- | --- |
-| `trove.versionName` | tag `vYYYY.MM.DD` verbatim | `2026.11.21` |
-| `trove.versionCode` | tag digits `YYYYMMDD` | `20261121` |
+| `trove.versionName` | tag `vYYYY.MM.DD` verbatim | `v2026.12.11` |
+| `trove.versionCode` | tag digits `YYYYMMDD` | `20261211` |
 
 Rules:
 
@@ -36,10 +36,11 @@ Rules:
 - Builds **without** the properties fall back to deterministic dev defaults: `versionName=0.0.0-dev`, `versionCode=1`. This keeps tests, CI audits and reproducibility scripts buildable without stamps. Dev builds therefore never shadow a real release install — pass the properties explicitly when installing a dev build over a release.
 
 ```bash
-# Device-ready dev build (installable over current installs):
-./gradlew assembleRelease \
-  -Ptrove.versionCode=20261121 \
-  -Ptrove.versionName=0.0.0-dev
+# Release-stamped build (matches tag v2026.12.11):
+./gradlew clean assembleRelease \
+  -Ptrove.versionCode=20261211 \
+  -Ptrove.versionName="v2026.12.11" \
+  --no-daemon
 ```
 
 Release tooling (CI, `scripts/ci_reproducibility_test.sh`) inherits the same contract; release tags are stamped by `.github/workflows/release.yml`.
@@ -52,7 +53,7 @@ Trove targets the F-Droid RBU (Reproducible Build) standard — two independent 
 - **`stable_ids.txt`** fed to AAPT2 `--stable-ids` so resource IDs survive clean rebuilds.
 - Build scripts use `--no-build-cache` for audit passes.
 - `SOURCE_DATE_EPOCH` is derived from the latest git commit in repro scripts.
-- Release metadata (`metadata/com.trove.fdroid.yml`) documents the F-Droid build recipe, including the minification-off prebuild used for their toolchain.
+- Release metadata (`metadata/com.trove.app.yml`) documents the F-Droid build recipe matching the upstream R8 release build without disabling minification.
 
 Verification scripts in `scripts/`:
 

@@ -1,0 +1,90 @@
+name: PR Rules & Lint
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, edited, synchronize, reopened ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-hygiene:
+    name: PR Title, Body & Diff Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate PR title and description
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          title = os.environ.get("PR_TITLE", "").strip()
+          body = os.environ.get("PR_BODY", "").strip()
+
+          pattern = r"^(feat|fix|chore|docs|refactor|test|build|ci|perf|revert)(\([a-z0-9._/-]+\))?: .{3,}$"
+          if not re.match(pattern, title):
+              sys.exit(
+                  f"ERROR: PR title '{title}' must follow Conventional Commits "
+                  "(e.g. 'fix(vault): verify passphrase before unlock')."
+              )
+
+          if len(body) < 15:
+              sys.exit("ERROR: PR description is too short or empty. Please summarize your changes.")
+
+          print(f"OK: PR title and description validated: {title}")
+          PY
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check diff for forbidden files or conflict markers
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED_FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          if echo "$CHANGED_FILES" | grep -E '(^\.mimosa/|\.jks$|\.keystore$|\.p12$|^local\.properties$)'; then
+            echo "ERROR: Forbidden file detected in PR diff."
+            exit 1
+          fi
+
+          if git diff "$BASE_SHA" "$HEAD_SHA" -- ':!*.md' | grep -E '^\+(<<<<<<<|=======|>>>>>>>)'; then
+            echo "ERROR: Unresolved merge conflict markers found in diff."
+            exit 1
+          fi
+          echo "OK: No forbidden files or conflict markers found."
+
+  android-lint:
+    name: Android Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Android Lint (Debug)
+        run: ./gradlew lintDebug --continue
+
+      - name: Upload Lint Reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-lint-reports
+          path: '**/build/reports/lint-results*.html'

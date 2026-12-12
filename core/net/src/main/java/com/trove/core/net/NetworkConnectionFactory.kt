@@ -2,13 +2,14 @@ package com.trove.core.net
 
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.Result
-import com.trove.core.net.cloud.CloudProviders
 import com.trove.core.net.cloud.DropboxFileItem
 import com.trove.core.net.cloud.GoogleDriveFileItem
 import com.trove.core.net.cloud.MediaFireFileItem
 import com.trove.core.net.cloud.OAuthTokenEngine
 import com.trove.core.net.cloud.OneDriveFileItem
 import com.trove.core.net.cloud.TeraBoxFileItem
+import io.ktor.client.plugins.auth.providers.BasicAuthCredentials
+import io.ktor.client.plugins.auth.providers.basic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.net.ftp.FTPClient
@@ -45,7 +46,10 @@ object NetworkConnectionFactory {
         val path: String
     )
 
-    suspend fun connect(spec: ConnectionSpec): Result<FileItem> = withContext(Dispatchers.IO) {
+    /** Set by the UI before connecting. SFTP refuses to run without it. */
+    @Volatile var hostKeyPins: HostKeyPins? = null
+
+    suspend fun connect(spec: ConnectionSpec, oauth: OAuthTokenEngine? = null): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             when (spec.protocol) {
                 Protocol.FTP -> connectFtp(spec)
@@ -54,17 +58,19 @@ object NetworkConnectionFactory {
                 Protocol.WEBDAV -> connectWebDav(spec)
                 Protocol.MEDIAFIRE -> MediaFireFileItem.authenticate(spec.user, spec.password)
                 Protocol.TERABOX -> Result.Success(TeraBoxFileItem.root(spec.password.ifEmpty { spec.user }))
-                Protocol.GOOGLE_DRIVE -> {
-                    val engine = OAuthTokenEngine(CloudProviders.googleDrive(spec.user))
-                    Result.Success(GoogleDriveFileItem.root(engine))
-                }
-                Protocol.DROPBOX -> {
-                    val engine = OAuthTokenEngine(CloudProviders.dropbox(spec.user))
-                    Result.Success(DropboxFileItem.root(engine))
-                }
-                Protocol.ONEDRIVE -> {
-                    val engine = OAuthTokenEngine(CloudProviders.oneDrive(spec.user))
-                    Result.Success(OneDriveFileItem.root(engine))
+                Protocol.GOOGLE_DRIVE, Protocol.DROPBOX, Protocol.ONEDRIVE -> {
+                    // Without tokens every request would fail later with a vaguer error.
+                    if (oauth?.tokens == null) {
+                        Result.Failure(IllegalStateException("Sign in to ${spec.protocol.label} first"))
+                    } else {
+                        Result.Success(
+                            when (spec.protocol) {
+                                Protocol.GOOGLE_DRIVE -> GoogleDriveFileItem.root(oauth)
+                                Protocol.DROPBOX -> DropboxFileItem.root(oauth)
+                                else -> OneDriveFileItem.root(oauth)
+                            }
+                        )
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -91,9 +97,27 @@ object NetworkConnectionFactory {
 
     private fun connectSftp(spec: ConnectionSpec): Result<FileItem> {
         val ssh = net.schmizz.sshj.SSHClient()
-        ssh.addHostKeyVerifier(net.schmizz.sshj.transport.verification.PromiscuousVerifier())
+        val pins = hostKeyPins
+            ?: return Result.Failure(IllegalStateException("Host key store not configured"))
+        var changedTo: String? = null
+        ssh.addHostKeyVerifier(object : net.schmizz.sshj.transport.verification.HostKeyVerifier {
+            override fun verify(hostname: String, port: Int, key: java.security.PublicKey): Boolean {
+                val fingerprint = net.schmizz.sshj.common.SecurityUtils.getFingerprint(key)
+                val ok = pins.accept(spec.host, spec.port, fingerprint)
+                if (!ok) changedTo = fingerprint
+                return ok
+            }
+
+            override fun findExistingAlgorithms(hostname: String, port: Int): List<String> = emptyList()
+        })
         ssh.connectTimeout = TimeUnit.SECONDS.toMillis(10).toInt()
-        ssh.connect(spec.host, spec.port)
+        try {
+            ssh.connect(spec.host, spec.port)
+        } catch (e: java.io.IOException) {
+            // Checked before the password is sent.
+            changedTo?.let { return Result.Failure(HostKeyChangedException(spec.host, spec.port, it)) }
+            throw e
+        }
         ssh.authPassword(spec.user, spec.password)
         val sftp = ssh.newSFTPClient()
 
@@ -113,7 +137,13 @@ object NetworkConnectionFactory {
     }
 
     private fun connectSmb(spec: ConnectionSpec): Result<FileItem> {
-        val base = jcifs.context.BaseContext(jcifs.config.BaseConfiguration(true))
+        // SMB1 has no secure negotiation, so a man in the middle can force a client down to it.
+        // Refuse it; SMB 2.0.2 is the floor every maintained NAS and Windows since Vista speaks.
+        val props = java.util.Properties().apply {
+            setProperty("jcifs.smb.client.minVersion", "SMB202")
+            setProperty("jcifs.smb.client.maxVersion", "SMB311")
+        }
+        val base = jcifs.context.BaseContext(jcifs.config.PropertyConfiguration(props))
         val ctx = base.withCredentials(
             jcifs.smb.NtlmPasswordAuthenticator(null, spec.user, spec.password)
         )
@@ -128,22 +158,22 @@ object NetworkConnectionFactory {
     }
 
     private fun connectWebDav(spec: ConnectionSpec): Result<FileItem> {
+        WebDavEndpoint.refusal(spec.host, spec.port)?.let {
+            return Result.Failure(java.io.IOException(it))
+        }
         val client = io.ktor.client.HttpClient(io.ktor.client.engine.okhttp.OkHttp) {
             install(io.ktor.client.plugins.auth.Auth) {
-                providers.add(
-                    io.ktor.client.plugins.auth.providers.BasicAuthProvider(
-                        username = spec.user,
-                        password = spec.password,
-                        sendWithoutRequest = true
-                    )
-                )
+                basic {
+                    credentials {
+                        BasicAuthCredentials(username = spec.user, password = spec.password)
+                    }
+                    // Send the password up front, but only to the server that was configured:
+                    // a redirect to another host must not receive it.
+                    sendWithoutRequest { it.url.host.equals(spec.host, ignoreCase = true) }
+                }
             }
         }
-        val base = buildString {
-            append(if (spec.port == 443) "https://" else "http://")
-            append(spec.host)
-            if (spec.port != 80 && spec.port != 443) append(":").append(spec.port)
-        }
+        val base = WebDavEndpoint.baseUrl(spec.host, spec.port)
         val path = "/" + spec.path.trim('/')
         val rootName = path.trim('/').substringAfterLast('/').ifEmpty { spec.host }
         return Result.Success(WebDavFileItem(client, base, path, rootName, _isDirectory = true))

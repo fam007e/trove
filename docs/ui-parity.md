@@ -31,11 +31,11 @@ This is what keeps the Apache-2.0 licensing clean and the F-Droid submission unp
 | Recycle bin with restore + permanent delete | ✅ |
 | Text editor, APK install dialog, open-any-file via FileProvider | ✅ |
 | Network places (FTP/SFTP/SMB/WebDAV) + remote tabs | ✅ |
-| Cloud backends (Drive, Dropbox, OneDrive, MediaFire, TeraBox) | ✅ |
+| Cloud backends (Drive, Dropbox, OneDrive, MediaFire, TeraBox) | ⚠️ wired, needs device verification |
 | Metadata tagger (audio/image/video/ebook) + player | ✅ |
-| Encrypted vault (AES-256-GCM/Argon2id/biometric) | ✅ |
+| Encrypted vault (AES-256-GCM/Argon2id) | ⚠️ wired, needs device verification |
 | Embedded FTP/WebDAV/SFTP servers | ✅ |
-| Shizuku privileged tabs (root-capable) | ✅ |
+| Shizuku privileged tabs (root-capable) | ⚠️ wired, needs device verification |
 | Termux integration (RUN_COMMAND, runtime permission) | ✅ |
 | Side drawer (places, bookmarks, recycle bin) | ✅ |
 | Home disk-usage stats, TalkBack content descriptions | ✅ |

@@ -1,6 +1,7 @@
 package com.trove.feature.cleaner.corpse
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Environment
 import com.trove.feature.cleaner.core.FsWalk
 import com.trove.feature.cleaner.core.PackageNameValidator
@@ -41,7 +42,7 @@ object CorpseAreas {
             File(storageRoot, "Android/obb").absolutePath, false
         ),
         CorpseArea(
-            "android_media", "External app media (Android/media)",
+            "android_media", "External app media (Android/media) — may hold your photos",
             File(storageRoot, "Android/media").absolutePath, false
         ),
     )
@@ -73,11 +74,15 @@ class CorpseScanner(private val shell: RootShell?) {
 
     /** Pure classification — the heart of the finder, unit-tested. */
     fun isCorpseCandidate(entryName: String, installedPackages: Set<String>): Boolean =
-        PackageNameValidator.isValid(entryName) && entryName !in installedPackages
+        // Android requires at least one '.' in an application id, so a dot-less folder
+        // ("Backup", "MyPhotos", "cache") was never an app and must not be offered for deletion.
+        '.' in entryName && PackageNameValidator.isValid(entryName) && entryName !in installedPackages
 
-    suspend fun scan(context: Context, includeRootAreas: Boolean): ScanResult {
+    suspend fun scan(context: Context, includeRootAreas: Boolean, includeUserMedia: Boolean = false): ScanResult {
         val pm = context.packageManager
-        val installed = pm.getInstalledPackages(0).map { it.packageName }.toSet() +
+        // MATCH_UNINSTALLED_PACKAGES also returns apps removed with their data kept (and apps
+        // hidden for this user), whose folders belong to a package that can come back.
+        val installed = pm.getInstalledPackages(PackageManager.MATCH_UNINSTALLED_PACKAGES).map { it.packageName }.toSet() +
             setOf("android", context.packageName)
         val notes = mutableListOf<String>()
         val corpses = mutableListOf<Corpse>()
@@ -86,6 +91,12 @@ class CorpseScanner(private val shell: RootShell?) {
         val viaRoot = shell != null
 
         for (area in CorpseAreas.areas(storageRoot)) {
+            // Android/media is where apps keep photos, audio and documents the user made; it
+            // outlives the app on purpose. Only scanned when the user asks for it.
+            if (area.id == "android_media" && !includeUserMedia) {
+                notes.add("${area.label}: skipped (it can hold your own files; enable it to include)")
+                continue
+            }
             if (area.requiresRoot && (!includeRootAreas || shell == null)) {
                 if (includeRootAreas) notes.add("${area.label}: needs root")
                 continue
@@ -113,7 +124,7 @@ class CorpseScanner(private val shell: RootShell?) {
             val ok = if (corpse.area.requiresRoot || corpse.path.startsWith("/data/media/0")) {
                 shell?.exec("rm -rf " + PackageNameValidator.shellQuote(corpse.path))?.exitCode == 0
             } else {
-                File(corpse.path).deleteRecursively()
+                com.trove.core.fs.SafeDelete.deleteTree(File(corpse.path))
             }
             if (ok) removed++
         }

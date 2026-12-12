@@ -2,14 +2,13 @@
 agp             = "9.5.1"
 kotlin          = "2.4.21"
 compileSdk      = "35"
-minSdk          = "26"
+minSdk          = "30"
 targetSdk       = "35"
 
 # Third-party libraries
 sshj            = "0.38.0"
 jcifsNg         = "2.1.10"
 bouncycastle    = "1.78.1"
-conscrypt       = "2.5.2"
 ktor            = "2.3.12"
 minaSshd        = "2.12.1"
 shizuku         = "13.1.5"
@@ -61,7 +60,6 @@ kotlinxCoroutinesAndroid = { group = "org.jetbrains.kotlinx", name = "kotlinx-co
 
 # Security & Crypto
 bouncycastleProv = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
-conscryptAndroid = { group = "org.conscrypt", name = "conscrypt-android", version.ref = "conscrypt" }
 jbcrypt = { group = "org.mindrot", name = "jbcrypt", version.ref = "jbcrypt" }
 
 # Network & Clients

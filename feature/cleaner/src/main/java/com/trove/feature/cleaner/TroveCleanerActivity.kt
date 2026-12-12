@@ -20,6 +20,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.trove.feature.cleaner.appcleaner.AppCleaner
 import com.trove.feature.cleaner.appcleaner.automation.TroveAutomationService
+import androidx.activity.result.contract.ActivityResultContracts
+import com.trove.feature.cleaner.configbackup.ConfigBackup
+import com.trove.feature.cleaner.configbackup.ConfigBackupIO
 import com.trove.feature.cleaner.corpse.Corpse
 import com.trove.feature.cleaner.corpse.CorpseScanner
 import com.trove.feature.cleaner.dedupe.DupeFile
@@ -27,6 +30,9 @@ import com.trove.feature.cleaner.dedupe.DuplicateGroup
 import com.trove.feature.cleaner.dedupe.DuplicateRules
 import com.trove.feature.cleaner.dedupe.DuplicateScanner
 import com.trove.feature.cleaner.core.RootShell
+import com.trove.feature.cleaner.storage.CleanLog
+import com.trove.feature.cleaner.systemcleaner.CustomFilter
+import com.trove.feature.cleaner.systemcleaner.CustomFilterJson
 import com.trove.feature.cleaner.systemcleaner.DefaultFilters
 import com.trove.feature.cleaner.systemcleaner.JunkItem
 import com.trove.feature.cleaner.systemcleaner.SystemCleanerScanner
@@ -51,15 +57,21 @@ class TroveCleanerActivity : AppCompatActivity() {
     private var rootStatus: RootShell.Status? = null
     private var busy = false
 
-    private val corpseScanner = CorpseScanner(shell)
+    /**
+     * The engines treat "shell != null" as "I have root", so they must only be
+     * handed the shell after su has actually been granted.
+     */
+    private val rootShell get() = shell.takeIf { rootStatus is RootShell.Status.Granted }
+
+    private val corpseScanner get() = CorpseScanner(rootShell)
     private var corpses: List<Corpse> = emptyList()
 
-    private val appCleaner = AppCleaner(this, shell)
+    private val appCleaner get() = AppCleaner(this, rootShell)
     private var cacheTargets: List<com.trove.feature.cleaner.appcleaner.AppCacheTarget> = emptyList()
 
-    private val systemScanner = SystemCleanerScanner(shell)
+    private val systemScanner get() = SystemCleanerScanner(rootShell)
     private var junkItems: List<JunkItem> = emptyList()
-    private val enabledFilters = DefaultFilters.all().toMutableList()
+    private val enabledFilters = DefaultFilters.enabledByDefault().toMutableList()
 
     private val dupeScanner = DuplicateScanner()
     private var dupeGroups: List<DuplicateGroup> = emptyList()
@@ -78,6 +90,13 @@ class TroveCleanerActivity : AppCompatActivity() {
     private lateinit var rootBadgeView: TextView
     private lateinit var hubStatusView: TextView
     private lateinit var automationStatus: TextView
+
+    private val exportConfig = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) writeConfig(uri)
+    }
+    private val importConfig = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) readConfig(uri)
+    }
     private var refreshSubtitlesFn: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -230,10 +249,43 @@ class TroveCleanerActivity : AppCompatActivity() {
             }
         }, { showModule(Module.DUPLICATES) })
 
+        val storageCard = moduleCard("Storage Analyzer", {
+            "Where the space went, largest files, free-space trend"
+        }, { startActivity(android.content.Intent(this, StorageAnalyzerActivity::class.java)) })
+
+        val reportCard = moduleCard("Space report", {
+            val freed = CleanLog.totalBytes(CleanerPrefs.cleanLog)
+            if (freed > 0) "${Formatter.formatFileSize(this, freed)} freed so far" else "What the cleaner freed, and your free-space trend"
+        }, { startActivity(android.content.Intent(this, SpaceReportActivity::class.java)) })
+
+        val appControlCard = moduleCard("AppControl", {
+            "All apps: settings, uninstall, and with root disable / force-stop"
+        }, { startActivity(android.content.Intent(this, AppControlActivity::class.java)) })
+
+        val schedulerCard = moduleCard("Scheduler", {
+            if (CleanerPrefs.scheduler.enabled) "On: checks storage every ${CleanerPrefs.scheduler.intervalDays} day(s) and notifies"
+            else "Off: periodic storage checks with notifications"
+        }, { startActivity(android.content.Intent(this, SchedulerActivity::class.java)) })
+
+        val swiperCard = moduleCard("Swiper", {
+            "Go through files one by one: keep or mark for deletion"
+        }, { startActivity(android.content.Intent(this, SwiperActivity::class.java)) })
+
+        val squeezerCard = moduleCard("Squeezer", {
+            "Shrink large photos (saves copies by default)"
+        }, { startActivity(android.content.Intent(this, SqueezerActivity::class.java)) })
+
+        root.addView(swiperCard)
+        root.addView(squeezerCard)
+        root.addView(appControlCard)
+        root.addView(schedulerCard)
+        root.addView(storageCard)
+        root.addView(reportCard)
         root.addView(appCard)
         root.addView(dupeCard)
         root.addView(corpseCard)
         root.addView(systemCard)
+        root.addView(backupCard())
         root.addView(automationCard)
 
         root.addView(TextView(this).apply {
@@ -431,6 +483,7 @@ class TroveCleanerActivity : AppCompatActivity() {
                         }
                     })
                 }
+                addCustomFilterControls(root)
             }
             Module.DUPLICATES -> {
                 root.addView(android.widget.Switch(this).apply {
@@ -449,7 +502,15 @@ class TroveCleanerActivity : AppCompatActivity() {
                     setOnCheckedChangeListener { _, checked -> CleanerPrefs.dedupeMatchByName = checked }
                 })
             }
-            Module.CORPSES -> { }
+            Module.CORPSES -> {
+                root.addView(android.widget.Switch(this).apply {
+                    text = "Include Android/media (can hold your own files)"
+                    isChecked = CleanerPrefs.includeUserMedia
+                    setTextColor(Color.parseColor("#ECEFF4"))
+                    textSize = 13f
+                    setOnCheckedChangeListener { _, checked -> CleanerPrefs.includeUserMedia = checked }
+                })
+            }
         }
 
         root.addView(resultList, LinearLayout.LayoutParams(
@@ -478,6 +539,8 @@ class TroveCleanerActivity : AppCompatActivity() {
         summary.text = "Scanning…"
         lifecycleScope.launch {
             try {
+                // A scan tapped before the first probe finished must not assume "no root".
+                if (rootStatus == null) rootStatus = withContext(Dispatchers.IO) { shell.probe() }
                 when (module) {
                     Module.APPS -> {
                         val result = withContext(Dispatchers.IO) {
@@ -494,7 +557,7 @@ class TroveCleanerActivity : AppCompatActivity() {
                     }
                     Module.CORPSES -> {
                         val result = withContext(Dispatchers.IO) {
-                            corpseScanner.scan(this@TroveCleanerActivity, rootStatus is RootShell.Status.Granted)
+                            corpseScanner.scan(this@TroveCleanerActivity, rootStatus is RootShell.Status.Granted, CleanerPrefs.includeUserMedia)
                         }
                         corpses = result.corpses
                         CleanerPrefs.lastCorpsesCount = result.corpses.size
@@ -520,7 +583,10 @@ class TroveCleanerActivity : AppCompatActivity() {
                     }
                     Module.SYSTEM -> {
                         val result = withContext(Dispatchers.IO) {
-                            systemScanner.scan(this@TroveCleanerActivity, enabledFilters.toList())
+                            systemScanner.scan(
+                                this@TroveCleanerActivity,
+                                enabledFilters.toList() + DefaultFilters.fromCustom(CleanerPrefs.customFilters)
+                            )
                         }
                         junkItems = result.items
                         CleanerPrefs.lastSystemCleanerCount = result.items.size
@@ -563,7 +629,11 @@ class TroveCleanerActivity : AppCompatActivity() {
     private fun dupeKeepIndex(groupIdx: Int): Int =
         dupeKeepOverride.get(groupIdx, DuplicateRules.keepIndex(dupeGroups[groupIdx].files))
 
-    private fun renderDuplicates(list: ListView) {
+    /**
+     * [keptChecks] is the user's current selection as (group, file) pairs;
+     * null means "fresh scan, apply the suggestion".
+     */
+    private fun renderDuplicates(list: ListView, keptChecks: Set<Pair<Int, Int>>? = null) {
         val dateFormat = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
         val rows = mutableListOf<DupeRow>()
         val headers = mutableSetOf<Int>()
@@ -587,13 +657,19 @@ class TroveCleanerActivity : AppCompatActivity() {
         dupeRows = rows
         dupeHeaderPositions = headers
         list.adapter = DupeAdapter(rows)
-        // Pre-check every copy suggested for deletion; the keeper stays clean.
         rows.forEachIndexed { pos, row ->
-            if (row is DupeRow.FileRow && row.fileIdx != dupeKeepIndex(row.groupIdx)) {
-                list.setItemChecked(pos, true)
-            }
+            if (row !is DupeRow.FileRow) return@forEachIndexed
+            val checked = keptChecks?.contains(row.groupIdx to row.fileIdx)
+                ?: (row.fileIdx != dupeKeepIndex(row.groupIdx))
+            list.setItemChecked(pos, checked)
         }
     }
+
+    private fun checkedDupeKeys(list: ListView): Set<Pair<Int, Int>> =
+        dupeRows.indices.filter { list.isItemChecked(it) }
+            .mapNotNull { dupeRows[it] as? DupeRow.FileRow }
+            .map { it.groupIdx to it.fileIdx }
+            .toSet()
 
     /** Long-press on a copy: promote it to the group's keeper. */
     private fun showKeepPicker(position: Int) {
@@ -609,7 +685,11 @@ class TroveCleanerActivity : AppCompatActivity() {
                     )
                     .setPositiveButton("KEEP this one") { _, _ ->
                         dupeKeepOverride.put(row.groupIdx, row.fileIdx)
-                        renderDuplicates(list)
+                        // Only the group being edited changes; other choices stay.
+                        val others = checkedDupeKeys(list).filter { it.first != row.groupIdx }
+                        val thisGroup = dupeGroups[row.groupIdx].files.indices
+                            .filter { it != row.fileIdx }.map { row.groupIdx to it }
+                        renderDuplicates(list, (others + thisGroup).toSet())
                     }
                     .setNegativeButton("Cancel", null)
                     .show()
@@ -727,7 +807,7 @@ class TroveCleanerActivity : AppCompatActivity() {
             Module.DUPLICATES ->
                 "Permanently delete ${preview.count} duplicate file(s)" +
                     (if (preview.bytes > 0) " (${Formatter.formatFileSize(this, preview.bytes)})" else "") +
-                    " — the oldest copy in each group is kept"
+                    " — at least one copy in each group is kept"
             Module.CORPSES ->
                 "Permanently delete ${preview.count} corpse area(s) from app data dirs"
             Module.SYSTEM -> "Delete ${preview.count} item(s)"
@@ -751,6 +831,7 @@ class TroveCleanerActivity : AppCompatActivity() {
                     Module.APPS -> {
                         val targets = selectedIdx.mapNotNull { cacheTargets.getOrNull(it) }
                         val result = withContext(Dispatchers.IO) { appCleaner.clean(targets) }
+                        CleanerPrefs.logClean("apps", result.cleaned, targets.size, result.bytesFreed)
                         "Cleaned ${result.cleaned}/${targets.size} apps, freed " +
                             Formatter.formatFileSize(this@TroveCleanerActivity, result.bytesFreed) +
                             (if (result.failed.isNotEmpty()) " · failures: ${result.failed.size}" else "")
@@ -763,16 +844,21 @@ class TroveCleanerActivity : AppCompatActivity() {
                         val removed = withContext(Dispatchers.IO) {
                             corpseScanner.delete(targets, installedNow)
                         }
+                        CleanerPrefs.logClean("corpses", removed, targets.size,
+                            if (targets.any { it.sizeBytes < 0 }) -1L else targets.sumOf { it.sizeBytes })
                         "Deleted $removed/${targets.size} corpse areas"
                     }
                     Module.SYSTEM -> {
                         val targets = selectedIdx.mapNotNull { junkItems.getOrNull(it) }
                         val removed = withContext(Dispatchers.IO) { systemScanner.delete(targets) }
+                        CleanerPrefs.logClean("system", removed, targets.size,
+                            if (targets.any { it.sizeBytes < 0 }) -1L else targets.sumOf { it.sizeBytes })
                         "Deleted $removed/${targets.size} items"
                     }
                     Module.DUPLICATES -> {
                         val targets = dupePending
-                        val removed = withContext(Dispatchers.IO) { dupeScanner.delete(targets) }
+                        val removed = withContext(Dispatchers.IO) { dupeScanner.delete(dupeGroups, targets) }
+                        CleanerPrefs.logClean("dupes", removed, targets.size, targets.sumOf { it.sizeBytes })
                         "Deleted $removed/${targets.size} duplicate files"
                     }
                 }
@@ -889,6 +975,231 @@ class TroveCleanerActivity : AppCompatActivity() {
                 .setMessage("Enable \"Trove App Cleaner automation\" in accessibility settings, then retry.")
                 .setPositiveButton("Open settings") { _, _ ->
                     startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    // ---- custom System Cleaner filters ---------------------------------------
+
+    private fun addCustomFilterControls(root: LinearLayout) {
+        root.addView(TextView(this).apply {
+            text = "YOUR FILTERS (long-press to edit or delete)"
+            setTextColor(Color.parseColor("#81A1C1"))
+            textSize = 11f
+            setPadding(0, 16, 0, 8)
+        })
+        for (f in CleanerPrefs.customFilters) {
+            root.addView(android.widget.Switch(this).apply {
+                text = f.name + if (f.validate() != null) " (invalid)" else ""
+                isChecked = f.enabled
+                setTextColor(Color.parseColor("#ECEFF4"))
+                textSize = 13f
+                setOnCheckedChangeListener { _, checked ->
+                    CleanerPrefs.customFilters = CleanerPrefs.customFilters.map { if (it.id == f.id) it.copy(enabled = checked) else it }
+                }
+                setOnLongClickListener {
+                    AlertDialog.Builder(this@TroveCleanerActivity)
+                        .setTitle(f.name)
+                        .setItems(arrayOf("Edit", "Delete")) { _, which ->
+                            if (which == 0) editCustomFilter(f) else {
+                                CleanerPrefs.customFilters = CleanerPrefs.customFilters.filter { it.id != f.id }
+                                showModule(Module.SYSTEM)
+                            }
+                        }.show()
+                    true
+                }
+            })
+        }
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            fun btn(label: String, action: () -> Unit) = addView(Button(this@TroveCleanerActivity).apply {
+                text = label
+                setBackgroundColor(Color.parseColor("#3B4252"))
+                setTextColor(Color.parseColor("#81A1C1"))
+                textSize = 12f
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            btn("Add filter") { editCustomFilter(null) }
+            btn("Export") { exportCustomFilters() }
+            btn("Import") { importCustomFilters() }
+        })
+    }
+
+    private fun editCustomFilter(existing: CustomFilter?) {
+        fun field(hint: String, value: String, numeric: Boolean = false) = android.widget.EditText(this).apply {
+            this.hint = hint
+            setText(value)
+            setSingleLine()
+            if (numeric) inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        val name = field("Name", existing?.name.orEmpty())
+        val glob = field("File name pattern, e.g. *.part  (* and ?)", existing?.glob.orEmpty())
+        val regex = field("Regex for the whole file name (optional)", existing?.regex.orEmpty())
+        val exts = field("Extensions, comma separated, e.g. tmp,bak", existing?.extensions?.joinToString(",").orEmpty())
+        val scope = field("Only in folder, e.g. Download/old (optional)", existing?.scope.orEmpty())
+        val sizeMb = field("Minimum size in MB (optional)", ((existing?.minSizeBytes ?: 0L) / (1024 * 1024)).takeIf { it > 0 }?.toString().orEmpty(), true)
+        val age = field("Older than N days (optional)", existing?.minAgeDays?.takeIf { it > 0 }?.toString().orEmpty(), true)
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+            listOf(name, glob, regex, exts, scope, sizeMb, age).forEach { addView(it) }
+            addView(TextView(this@TroveCleanerActivity).apply {
+                text = "Matches files only. Results are listed for review before anything is deleted."
+                textSize = 11f
+                setPadding(0, 12, 0, 0)
+            })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "New filter" else "Edit filter")
+            .setView(ScrollView(this).apply { addView(form) })
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val filter = CustomFilter(
+                    id = existing?.id ?: java.util.UUID.randomUUID().toString(),
+                    name = name.text.toString().trim(),
+                    enabled = existing?.enabled ?: true,
+                    glob = glob.text.toString().trim(),
+                    regex = regex.text.toString().trim(),
+                    extensions = exts.text.toString().split(',').map { it.trim().removePrefix(".") }.filter { it.isNotEmpty() },
+                    scope = scope.text.toString().trim(),
+                    minSizeBytes = (sizeMb.text.toString().toLongOrNull() ?: 0L).coerceIn(0L, 1_000_000L) * 1024 * 1024,
+                    minAgeDays = (age.text.toString().toIntOrNull() ?: 0).coerceIn(0, 36500)
+                )
+                val error = filter.validate()
+                if (error != null) {
+                    Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                } else {
+                    val all = CleanerPrefs.customFilters
+                    CleanerPrefs.customFilters = if (all.any { it.id == filter.id }) all.map { if (it.id == filter.id) filter else it } else all + filter
+                    dialog.dismiss()
+                    showModule(Module.SYSTEM)
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun exportCustomFilters() {
+        val json = CustomFilterJson.encode(CleanerPrefs.customFilters)
+        val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Trove filters", json))
+        Toast.makeText(this, "Filters copied to the clipboard as JSON", Toast.LENGTH_LONG).show()
+    }
+
+    private fun importCustomFilters() {
+        val input = android.widget.EditText(this).apply {
+            hint = "Paste exported filter JSON"
+            minLines = 4
+            gravity = Gravity.TOP
+        }
+        // Pre-fill from the clipboard when it already holds text.
+        val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+            ?.takeIf { it.trimStart().startsWith("{") && it.length <= CustomFilterJson.MAX_INPUT_CHARS }
+            ?.let { input.setText(it) }
+        AlertDialog.Builder(this)
+            .setTitle("Import filters")
+            .setView(input)
+            .setPositiveButton("Import") { _, _ ->
+                val r = CustomFilterJson.decode(input.text.toString()) { java.util.UUID.randomUUID().toString() }
+                if (r.filters.isNotEmpty()) CleanerPrefs.customFilters = CleanerPrefs.customFilters + r.filters
+                val msg = "Imported ${r.filters.size}" + if (r.rejected.isEmpty()) "" else "; skipped ${r.rejected.size}:\n" + r.rejected.take(5).joinToString("\n")
+                AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show()
+                showModule(Module.SYSTEM)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ---- settings backup / restore -------------------------------------------
+
+    private fun backupCard(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.parseColor("#3B4252"))
+        setPadding(32, 28, 32, 28)
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, 0, 0, 24) }
+        addView(TextView(this@TroveCleanerActivity).apply {
+            text = "Settings backup"
+            setTextColor(Color.parseColor("#ECEFF4"))
+            textSize = 16f
+        })
+        addView(TextView(this@TroveCleanerActivity).apply {
+            text = "View options, bookmarks, cleaner options and your custom filters. " +
+                "Saved connections, vault data and cloud sign-ins are never included."
+            setTextColor(Color.parseColor("#81A1C1"))
+            textSize = 12f
+        })
+        addView(LinearLayout(this@TroveCleanerActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            fun btn(label: String, action: () -> Unit) = addView(Button(this@TroveCleanerActivity).apply {
+                text = label
+                setBackgroundColor(Color.parseColor("#3B4252"))
+                setTextColor(Color.parseColor("#88C0D0"))
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            btn("Export") { exportConfig.launch("trove-settings.json") }
+            btn("Restore") { importConfig.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+        })
+    }
+
+    private fun writeConfig(uri: android.net.Uri) {
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val bytes = ConfigBackupIO.export(this@TroveCleanerActivity).toByteArray(Charsets.UTF_8)
+                    contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } != null
+                } catch (e: Exception) { false }
+            }
+            Toast.makeText(this@TroveCleanerActivity, if (ok) "Settings exported" else "Export failed", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun readConfig(uri: android.net.Uri) {
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        // Bounded read: a backup is tiny, and the file is untrusted.
+                        val limit = ConfigBackup.MAX_INPUT_CHARS * 4 + 1
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        while (out.size() < limit) {
+                            val n = input.read(buf, 0, minOf(buf.size, limit - out.size()))
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
+                } catch (e: Exception) { null }
+            }
+            if (text == null) {
+                Toast.makeText(this@TroveCleanerActivity, "Could not read that file", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val restore = ConfigBackup.parse(text)
+            if (restore.values.isEmpty()) {
+                AlertDialog.Builder(this@TroveCleanerActivity)
+                    .setTitle("Nothing to restore")
+                    .setMessage(restore.ignored.take(5).joinToString("\n").ifEmpty { "The file holds no settings." })
+                    .setPositiveButton("OK", null).show()
+                return@launch
+            }
+            AlertDialog.Builder(this@TroveCleanerActivity)
+                .setTitle("Restore ${restore.appliedCount} settings?")
+                .setMessage("These replace the current values." +
+                    (if (restore.ignored.isEmpty()) "" else "\n\nSkipped ${restore.ignored.size}:\n" + restore.ignored.take(5).joinToString("\n")))
+                .setPositiveButton("Restore") { _, _ ->
+                    val n = ConfigBackupIO.restore(this@TroveCleanerActivity, restore)
+                    Toast.makeText(this@TroveCleanerActivity, "Restored $n settings", Toast.LENGTH_LONG).show()
+                    showHub()
                 }
                 .setNegativeButton("Cancel", null)
                 .show()

@@ -109,9 +109,12 @@ class DestinationPickerDialog(
                 }
             }
             listView.setOnItemClickListener { _, _, position, _ ->
-                val entry = rows.getOrNull(position) ?: return@setOnItemClickListener
+                if (position !in rows.indices) return@setOnItemClickListener
+                val entry = rows[position]
                 if (entry == null) {
-                    current = LocalFileItem(File(current.path).parentFile!!)
+                    // The synthetic ".." row: go up one level.
+                    val parent = File(current.path).parentFile ?: return@setOnItemClickListener
+                    current = LocalFileItem(parent)
                 } else {
                     current = entry
                 }

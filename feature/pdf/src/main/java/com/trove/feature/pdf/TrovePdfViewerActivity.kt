@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.trove.core.fs.LocalFileItem
 import com.trove.core.fs.Result
+import com.trove.ui.widgets.ZoomImageView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,6 +73,7 @@ class TrovePdfViewerActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             textSize = 14f
             text = "Loading..."
+            setOnClickListener { askForPage() }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f)
         }
         bottomBar.addView(pageIndicator)
@@ -94,6 +96,7 @@ class TrovePdfViewerActivity : AppCompatActivity() {
             override fun onPageSelected(position: Int) {
                 super.onPageSelected(position)
                 updatePageIndicator(position)
+                if (pdfRenderer != null) filePath?.let { progress().edit().putInt(it, position).apply() }
             }
         })
 
@@ -107,6 +110,8 @@ class TrovePdfViewerActivity : AppCompatActivity() {
                 is Result.Success -> {
                     pdfRenderer = result.value
                     viewPager.adapter?.notifyDataSetChanged()
+                    val last = progress().getInt(path, 0).coerceIn(0, result.value.pageCount - 1)
+                    viewPager.setCurrentItem(last, false)
                     updatePageIndicator(viewPager.currentItem)
                 }
                 is Result.Failure -> {
@@ -119,6 +124,26 @@ class TrovePdfViewerActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun progress() = getSharedPreferences("pdf_progress", MODE_PRIVATE)
+
+    private fun askForPage() {
+        val total = pdfRenderer?.pageCount ?: return
+        val input = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "1 – $total"
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Go to page")
+            .setView(input)
+            .setPositiveButton("Go") { _, _ ->
+                input.text.toString().toIntOrNull()?.let {
+                    viewPager.setCurrentItem(it.coerceIn(1, total) - 1, false)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun updatePageIndicator(currentPage: Int) {
@@ -139,12 +164,11 @@ class TrovePdfViewerActivity : AppCompatActivity() {
         override fun getItemCount(): Int = pdfRenderer?.pageCount ?: 0
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PdfPageViewHolder {
-            val imageView = ImageView(parent.context).apply {
+            val imageView = ZoomImageView(parent.context).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                scaleType = ImageView.ScaleType.FIT_CENTER
                 setBackgroundColor(if (isNightMode) Color.BLACK else Color.WHITE)
             }
             return PdfPageViewHolder(imageView)
@@ -155,20 +179,25 @@ class TrovePdfViewerActivity : AppCompatActivity() {
         }
 
         override fun onViewRecycled(holder: PdfPageViewHolder) {
-            holder.recycle()
+            holder.release()
         }
     }
 
     private inner class PdfPageViewHolder(val imageView: ImageView) : RecyclerView.ViewHolder(imageView) {
         private var renderedBitmap: Bitmap? = null
 
+        // A holder can be rebound while an older render is still running.
+        private var job: kotlinx.coroutines.Job? = null
+
         fun bind(pageIndex: Int, nightMode: Boolean) {
             val renderer = pdfRenderer ?: return
-            lifecycleScope.launch {
+            job?.cancel()
+            job = lifecycleScope.launch {
                 val bitmap = withContext(Dispatchers.IO) {
                     val (w, h) = renderer.getPageDimensions(pageIndex)
                     // Scale factor for crisp rendering on high-DPI displays
-                    val scale = 2.0f
+                    // Extra resolution so zoomed text stays readable, bounded for memory.
+                    val scale = minOf(3.0f, 3000f / maxOf(w, h, 1))
                     val targetW = (w * scale).toInt().coerceAtLeast(1)
                     val targetH = (h * scale).toInt().coerceAtLeast(1)
                     renderer.renderPage(pageIndex, targetW, targetH, nightMode)
@@ -178,6 +207,11 @@ class TrovePdfViewerActivity : AppCompatActivity() {
                 imageView.setImageBitmap(bitmap)
                 imageView.setBackgroundColor(if (nightMode) Color.BLACK else Color.WHITE)
             }
+        }
+
+        fun release() {
+            job?.cancel()
+            recycle()
         }
 
         fun recycle() {

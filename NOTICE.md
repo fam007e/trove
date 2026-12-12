@@ -19,7 +19,6 @@ Trove is licensed under the **Apache License, Version 2.0**.
 | **Zip4j** | 2.11.5 | Apache-2.0 | [srikanth-lingala/zip4j](https://github.com/srikanth-lingala/zip4j) |
 | **Ktor Framework** | 2.3.12 | Apache-2.0 | [ktorio/ktor](https://github.com/ktorio/ktor) |
 | **Bouncy Castle** | 1.78.1 | Bouncy Castle Licence (MIT-style) | [bcgit/bc-java](https://github.com/bcgit/bc-java) |
-| **Conscrypt** | 2.5.2 | Apache-2.0 | [google/conscrypt](https://github.com/google/conscrypt) |
 | **SSHJ** | 0.38.0 | Apache-2.0 | [hierynomus/sshj](https://github.com/hierynomus/sshj) |
 | **Shizuku API** | 13.1.5 | Apache-2.0 | [RikkaApps/Shizuku-API](https://github.com/RikkaApps/Shizuku-API) |
 | **XZ for Java** | 1.9 | Public Domain | [tukaani/xz-java](https://tukaani.org/xz/java.html) |

@@ -3,6 +3,8 @@ package com.trove.core.net
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.PosixPermissions
 import com.trove.core.fs.Result
+import com.trove.core.fs.SingleTransferBackend
+import com.trove.core.fs.copyInto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.net.ftp.FTPClient
@@ -15,7 +17,7 @@ class FTPFileItem(
     private val session: NetworkSession<FTPClient>,
     private val ftpFile: FTPFile,
     private val parentPath: String
-) : FileItem {
+) : FileItem, SingleTransferBackend {
     override val name: String get() = ftpFile.name
     override val path: String get() = "$parentPath/${ftpFile.name}".replace("//", "/")
     override val size: Long get() = ftpFile.size
@@ -49,7 +51,7 @@ class FTPFileItem(
     override suspend fun openInputStream(): Result<InputStream> = withContext(Dispatchers.IO) {
         try {
             val inputStream = session.openLockingInputStream { client ->
-                client.retrieveFileStream(path)
+                client.retrieveFileStream(path)?.let { FtpDownloadStream(it, client) }
             }
             if (inputStream != null) {
                 Result.Success(inputStream)
@@ -64,7 +66,8 @@ class FTPFileItem(
     override suspend fun openOutputStream(append: Boolean): Result<OutputStream> = withContext(Dispatchers.IO) {
         try {
             val outputStream = session.openLockingOutputStream { client ->
-                if (append) client.appendFileStream(path) else client.storeFileStream(path)
+                val data = if (append) client.appendFileStream(path) else client.storeFileStream(path)
+                data?.let { FtpUploadStream(it, client) }
             }
             if (outputStream != null) {
                 Result.Success(outputStream)
@@ -78,6 +81,9 @@ class FTPFileItem(
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
+            if (findChild(name) is Result.Success) {
+                return@withContext Result.Failure(java.nio.file.FileAlreadyExistsException(name))
+            }
             session.useClient { client ->
                 val newPath = "$path/$name".replace("//", "/")
                 if (client.storeFile(newPath, "".byteInputStream())) {
@@ -161,34 +167,7 @@ class FTPFileItem(
         }
     }
 
-    override suspend fun copyTo(dest: FileItem): Result<FileItem> = withContext(Dispatchers.IO) {
-        // NOTE: Same-session reentrancy is handled by the SessionManager via CoroutineContext tokens.
-        session.useClient { // Establish reentrancy scope
-            try {
-                val targetFileResult = dest.createFile(name)
-                if (targetFileResult is Result.Failure) return@useClient targetFileResult as Result<FileItem>
-                val targetFile = (targetFileResult as Result.Success).value
-
-                openInputStream().flatMap { input ->
-                    targetFile.openOutputStream(false).flatMap { output ->
-                        try {
-                            input.use { i -> output.use { o -> i.copyTo(o) } }
-                            // Complete the FTP transfer
-                            if (it.completePendingCommand()) {
-                                Result.Success(targetFile)
-                            } else {
-                                Result.Failure(IOException("Failed to complete FTP transfer"))
-                            }
-                        } catch (e: Exception) {
-                            Result.Failure(e)
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Result.Failure(e)
-            }
-        }
-    }
+    override suspend fun copyTo(dest: FileItem): Result<FileItem> = copyInto(this, dest)
 
     override suspend fun moveTo(destDir: FileItem, newName: String): Result<FileItem> = withContext(Dispatchers.IO) {
         if (destDir is FTPFileItem && destDir.session === session) {

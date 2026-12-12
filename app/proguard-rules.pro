@@ -27,3 +27,6 @@
 -dontwarn sun.misc.**
 -dontwarn sun.security.**
 -dontwarn com.gemalto.jp2.**
+
+# Instantiated by name inside the Shizuku process.
+-keep class com.trove.privilege.TrovePrivilegedService { <init>(android.content.Context); *; }

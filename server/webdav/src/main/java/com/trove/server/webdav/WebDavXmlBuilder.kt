@@ -30,6 +30,10 @@ class WebDavXmlBuilder {
         }
     }
 
+    /** File names are untrusted text: "a&b" must not break the document. */
+    private fun xml(text: String): String =
+        text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
     fun renderResponse(item: FileItem, rootPath: String): String {
         // Compute the href relative to the root
         val relativePath = item.path.removePrefix(rootPath).let { 
@@ -39,7 +43,7 @@ class WebDavXmlBuilder {
 
         return buildString {
             append("  <D:response>\n")
-            append("    <D:href>$href</D:href>\n")
+            append("    <D:href>${xml(href)}</D:href>\n")
             append("    <D:propstat>\n")
             append("      <D:prop>\n")
             
@@ -52,7 +56,7 @@ class WebDavXmlBuilder {
             
             append("        <D:getlastmodified>${httpDateFormatter.format(Date(item.lastModified))}</D:getlastmodified>\n")
             append("        <D:creationdate>${isoDateFormatter.format(Date(item.lastModified))}</D:creationdate>\n")
-            append("        <D:displayname>${item.name}</D:displayname>\n")
+            append("        <D:displayname>${xml(item.name)}</D:displayname>\n")
             append("        <D:getcontenttype>${item.mimeType}</D:getcontenttype>\n")
             
             append("      </D:prop>\n")

@@ -1,0 +1,42 @@
+name: Feature Request
+description: Suggest an improvement or new capability for Trove
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Browse / UI
+        - Vault / Crypto
+        - Network / Cloud (FTP, SFTP, SMB, WebDAV, OAuth)
+        - Embedded Servers
+        - Cleaner / Dedupe
+        - Archive / Tagger / Viewers
+        - Shizuku / Root Privilege
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What limitation or workflow problem does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: How should this work from a user perspective?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or Additional Context (Optional)
+      description: Any workarounds, design constraints, or F-Droid/privacy considerations.

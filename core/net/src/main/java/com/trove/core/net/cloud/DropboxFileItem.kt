@@ -3,8 +3,8 @@ package com.trove.core.net.cloud
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.PosixPermissions
 import com.trove.core.fs.Result
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
+import com.trove.core.fs.copyThroughStreams
+import com.trove.core.fs.moveThroughStreams
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -44,6 +44,9 @@ class DropboxFileItem(
 ) : FileItem {
 
     companion object {
+        /** /files/upload takes one request of at most 150 MB. */
+        private const val MAX_SIMPLE_UPLOAD = 150L * 1024 * 1024
+
         private const val RPC_BASE = "https://api.dropboxapi.com/2/files"
         private const val CONTENT_BASE = "https://content.dropboxapi.com/2/files"
 
@@ -60,7 +63,7 @@ class DropboxFileItem(
         }
     }
 
-    private val httpClient = HttpClient(OkHttp)
+    private val httpClient get() = CloudHttp.client
 
     override val permissions: PosixPermissions =
         if (isDirectory) PosixPermissions.DIRECTORY_DEFAULT else PosixPermissions.DEFAULT
@@ -129,7 +132,32 @@ class DropboxFileItem(
     }
 
     override suspend fun openOutputStream(append: Boolean): Result<OutputStream> {
-        return Result.Failure(UnsupportedOperationException("Dropbox uses upload API — use createFile()"))
+        if (isDirectory) return Result.Failure(UnsupportedOperationException("$name is a folder"))
+        if (append) return Result.Failure(UnsupportedOperationException("Dropbox cannot append to a file"))
+        val target = path
+        return Result.Success(
+            BufferedUploadStream(MAX_SIMPLE_UPLOAD, "Dropbox") { file -> uploadContent(target, file) }
+        )
+    }
+
+    /** Replaces the contents of an existing file (the empty placeholder made by createFile). */
+    private suspend fun uploadContent(target: String, file: java.io.File) = withContext(Dispatchers.IO) {
+        // The header must be ASCII: escape every non-ASCII character as \uXXXX.
+        val arg = buildString {
+            for (ch in JSONObject().apply {
+                put("path", target)
+                put("mode", "overwrite")
+                put("mute", true)
+            }.toString()) {
+                if (ch.code < 128) append(ch) else append("\\u%04x".format(ch.code))
+            }
+        }
+        httpClient.post("$CONTENT_BASE/upload") {
+            header("Authorization", authHeader())
+            header("Dropbox-API-Arg", arg)
+            setBody(fileBody(file))
+        }
+        Unit
     }
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
@@ -217,16 +245,7 @@ class DropboxFileItem(
         try {
             if (dest !is DropboxFileItem) {
                 // Cross-backend transfer
-                val input = openInputStream()
-                if (input is Result.Failure) return@withContext Result.Failure(input.exception)
-                val created = dest.createFile(name)
-                if (created is Result.Failure) return@withContext Result.Failure(created.exception)
-                val os = (created as Result.Success).value.openOutputStream()
-                if (os is Result.Failure) return@withContext Result.Failure(os.exception)
-                (input as Result.Success).value.use { i ->
-                    (os as Result.Success).value.use { o -> i.copyTo(o) }
-                }
-                return@withContext created
+                return@withContext copyThroughStreams(dest)
             }
 
             val targetPath = if (dest.path.isEmpty()) "/$name" else "${dest.path}/$name"
@@ -252,9 +271,7 @@ class DropboxFileItem(
     override suspend fun moveTo(destDir: FileItem, newName: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             if (destDir !is DropboxFileItem) {
-                val copied = copyTo(destDir)
-                if (copied is Result.Success) delete()
-                return@withContext copied
+                return@withContext moveThroughStreams(destDir, newName)
             }
 
             val targetPath = if (destDir.path.isEmpty()) "/$newName" else "${destDir.path}/$newName"

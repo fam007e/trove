@@ -39,6 +39,14 @@ class BrowseActivity : AppCompatActivity(),
 
     private val dualPaneState = DualPaneState()
 
+    // One permanent id per open tab, parallel to the pane's tab list. A position
+    // is not an identity: after closing tab 0, tab 1 would inherit its fragment.
+    private val paneTabIds = arrayOf(mutableListOf<Long>(), mutableListOf<Long>())
+    private var nextTabId = 0L
+
+    private fun fragmentTag(paneIndex: Int, position: Int): String =
+        "f${paneTabIds[paneIndex].getOrElse(position) { -1L }}"
+
     // Pane 0 (Primary)
     private lateinit var tabBar0: TroveTabBar
     private lateinit var viewPager0: ViewPager2
@@ -65,10 +73,10 @@ class BrowseActivity : AppCompatActivity(),
         }
     }
 
-    private val shizukuPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
+    // Shizuku permissions are not Android runtime permissions: the answer
+    // arrives through Shizuku's own listener.
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+        if (grantResult == PackageManager.PERMISSION_GRANTED) {
             bindShizukuService()
         } else {
             Toast.makeText(this, "Shizuku permission denied", Toast.LENGTH_SHORT).show()
@@ -98,6 +106,7 @@ class BrowseActivity : AppCompatActivity(),
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
         dualPaneState.setDualPane(Prefs.dualPane)
 
         val rootLayout = LinearLayout(this).apply {
@@ -299,7 +308,7 @@ class BrowseActivity : AppCompatActivity(),
         onBackPressedDispatcher.addCallback(this) {
             val activeIndex = dualPaneState.activePaneIndex
             val activePager = if (activeIndex == 0) viewPager0 else viewPager1
-            val tag = "f${(activeIndex * 10000L) + activePager.currentItem}"
+            val tag = fragmentTag(activeIndex, activePager.currentItem)
             val currentFragment = supportFragmentManager.findFragmentByTag(tag) as? BrowseFragment
             if (currentFragment?.handleBackPressed() != true) {
                 if (activeIndex == 1) {
@@ -373,7 +382,7 @@ class BrowseActivity : AppCompatActivity(),
     private fun activePaneFragmentTag(): String {
         val activeIndex = dualPaneState.activePaneIndex
         val activePager = if (activeIndex == 0) viewPager0 else viewPager1
-        return "f${(activeIndex * 10000L) + activePager.currentItem}"
+        return fragmentTag(activeIndex, activePager.currentItem)
     }
 
     private fun openDrawer() {
@@ -473,20 +482,22 @@ class BrowseActivity : AppCompatActivity(),
                     Toast.makeText(this, "Cannot close the last tab", Toast.LENGTH_SHORT).show()
                     return
                 }
+                val showing = pager.currentItem
                 tabList.removeAt(index)
+                paneTabIds[paneIndex].removeAt(index)
                 bar.removeTab(index)
                 pager.adapter?.notifyItemRemoved(index)
-                val target = index.coerceAtMost(tabList.size - 1)
+                // Stay on the tab the user was looking at, even when a different tab is closed.
+                val target = com.trove.ui.widgets.TabState.selectionAfterRemove(showing, index, tabList.size)
                 pager.currentItem = target
                 bar.selectTab(target, notify = false)
             }
             when (item.itemId) {
                 1 -> addNewTab(paneIndex, LocalFileItem(Environment.getExternalStorageDirectory()))
                 2 -> {
-                    val current = pager.currentItem
-                    for (i in tabList.indices.reversed()) {
-                        if (i != current) closeInPane(i)
-                    }
+                    // Reset: a single fresh tab at internal storage.
+                    addNewTab(paneIndex, LocalFileItem(Environment.getExternalStorageDirectory()))
+                    for (i in tabList.size - 2 downTo 0) closeInPane(i)
                 }
                 3 -> closeInPane(pager.currentItem)
                 4 -> {
@@ -573,10 +584,12 @@ class BrowseActivity : AppCompatActivity(),
     ) {
         bar.onTabLongClickListener = { index ->
             if (tabList.size > 1) {
+                val showing = pager.currentItem
                 tabList.removeAt(index)
+                paneTabIds[paneIndex].removeAt(index)
                 bar.removeTab(index)
                 pager.adapter?.notifyItemRemoved(index)
-                val target = index.coerceAtMost(tabList.size - 1)
+                val target = com.trove.ui.widgets.TabState.selectionAfterRemove(showing, index, tabList.size)
                 pager.currentItem = target
                 bar.selectTab(target, notify = false)
             } else {
@@ -657,7 +670,7 @@ class BrowseActivity : AppCompatActivity(),
         val oppIndex = if (currentPaneIndex == 0) 1 else 0
         val oppPager = if (oppIndex == 0) viewPager0 else viewPager1
         val oppTabs = if (oppIndex == 0) pane0Tabs else pane1Tabs
-        val tag = "f${(oppIndex * 10000L) + oppPager.currentItem}"
+        val tag = fragmentTag(oppIndex, oppPager.currentItem)
         val frag = supportFragmentManager.findFragmentByTag(tag) as? BrowseFragment
         return frag?.activeDirectory ?: oppTabs.getOrNull(oppPager.currentItem)
     }
@@ -666,7 +679,7 @@ class BrowseActivity : AppCompatActivity(),
         if (!dualPaneState.isDualPane) return
         val oppIndex = if (currentPaneIndex == 0) 1 else 0
         val oppPager = if (oppIndex == 0) viewPager0 else viewPager1
-        val tag = "f${(oppIndex * 10000L) + oppPager.currentItem}"
+        val tag = fragmentTag(oppIndex, oppPager.currentItem)
         (supportFragmentManager.findFragmentByTag(tag) as? BrowseFragment)?.reload()
     }
 
@@ -682,6 +695,7 @@ class BrowseActivity : AppCompatActivity(),
         val pager = if (paneIndex == 0) viewPager0 else viewPager1
 
         tabList.add(root)
+        paneTabIds[paneIndex].add(nextTabId++)
         bar.addTab(label)
         pager.adapter?.notifyItemInserted(tabList.size - 1)
         pager.currentItem = tabList.size - 1
@@ -705,6 +719,7 @@ class BrowseActivity : AppCompatActivity(),
         val pager = if (paneIndex == 0) viewPager0 else viewPager1
 
         tabList.add(root)
+        paneTabIds[paneIndex].add(nextTabId++)
         val title = label ?: if (root.name.isEmpty()) "Root" else root.name
         bar.addTab(title)
         pager.adapter?.notifyItemInserted(tabList.size - 1)
@@ -735,7 +750,6 @@ class BrowseActivity : AppCompatActivity(),
      * to the system "All files access" panel until granted.
      */
     private fun ensureAllFilesAccess() {
-        if (android.os.Build.VERSION.SDK_INT < 30) return
         if (android.os.Environment.isExternalStorageManager()) return
 
         androidx.appcompat.app.AlertDialog.Builder(this)
@@ -769,6 +783,11 @@ class BrowseActivity : AppCompatActivity(),
             .show()
     }
 
+    override fun onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        super.onDestroy()
+    }
+
     private fun tryMountShizuku() {
         if (!Shizuku.pingBinder()) {
             Toast.makeText(this, "Shizuku not running", Toast.LENGTH_SHORT).show()
@@ -800,11 +819,12 @@ class BrowseActivity : AppCompatActivity(),
             .setCheckable(true).isChecked = BrowseFragment.showHidden
 
         menu.add(0, 5, 0, "New folder")
+        menu.add(0, 22, 0, "Vault (create / unlock here)")
 
         val servers = menu.addSubMenu("Servers")
         servers.add(0, 6, 0, "FTP (port 2121)")
             .setCheckable(true).isChecked = com.trove.server.ftp.FtpServerService.running
-        servers.add(0, 7, 0, "WebDAV (port 8080)")
+        servers.add(0, 7, 0, "WebDAV (HTTPS, port 8443)")
             .setCheckable(true).isChecked = com.trove.server.webdav.WebDavServerService.running
         servers.add(0, 8, 0, "SFTP (port 2222)")
             .setCheckable(true).isChecked = com.trove.server.sftp.SftpServerService.running
@@ -832,7 +852,7 @@ class BrowseActivity : AppCompatActivity(),
         popup.setOnMenuItemClickListener { item ->
             val activeIndex = dualPaneState.activePaneIndex
             val activePager = if (activeIndex == 0) viewPager0 else viewPager1
-            val tag = "f${(activeIndex * 10000L) + activePager.currentItem}"
+            val tag = fragmentTag(activeIndex, activePager.currentItem)
             val fragment = supportFragmentManager.findFragmentByTag(tag) as? BrowseFragment
 
             when (item.itemId) {
@@ -859,6 +879,7 @@ class BrowseActivity : AppCompatActivity(),
                 18 -> fragment?.openInTerminal()
                 19 -> fragment?.showSortMenu(anchor)
                 20 -> toggleDualPane()
+                22 -> fragment?.onMenuAction(BrowseFragment.MenuAction.VAULT)
                 21 -> startActivity(
                     android.content.Intent(this, com.trove.feature.cleaner.TroveCleanerActivity::class.java)
                 )
@@ -869,10 +890,10 @@ class BrowseActivity : AppCompatActivity(),
     }
 
     private fun reloadAllPanes(action: BrowseFragment.MenuAction? = null) {
-        val f0 = supportFragmentManager.findFragmentByTag("f${viewPager0.currentItem}") as? BrowseFragment
+        val f0 = supportFragmentManager.findFragmentByTag(fragmentTag(0, viewPager0.currentItem)) as? BrowseFragment
         if (action != null) f0?.onMenuAction(action) else f0?.reload()
         if (dualPaneState.isDualPane) {
-            val f1 = supportFragmentManager.findFragmentByTag("f${10000 + viewPager1.currentItem}") as? BrowseFragment
+            val f1 = supportFragmentManager.findFragmentByTag(fragmentTag(1, viewPager1.currentItem)) as? BrowseFragment
             if (action != null) f1?.onMenuAction(action) else f1?.reload()
         }
     }
@@ -934,11 +955,9 @@ class BrowseActivity : AppCompatActivity(),
         private val tabList: MutableList<FileItem>
     ) : FragmentStateAdapter(activity) {
         override fun getItemCount(): Int = tabList.size
-        override fun getItemId(position: Int): Long = (paneIndex * 10000L) + position
-        override fun containsItem(itemId: Long): Boolean {
-            val pos = (itemId - (paneIndex * 10000L)).toInt()
-            return pos in tabList.indices
-        }
+        override fun getItemId(position: Int): Long = paneTabIds[paneIndex][position]
+        override fun containsItem(itemId: Long): Boolean = itemId in paneTabIds[paneIndex]
+
         override fun createFragment(position: Int): Fragment {
             val root = tabList[position]
             return if (root.path == TroveHomeFragment.HOME_PATH) {

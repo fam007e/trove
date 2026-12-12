@@ -39,7 +39,7 @@ class TrveChunkedInputStream(
 
         while (currentChunkPos >= currentChunkPlaintext.size) {
             if (reachedEof) return -1
-            if (!readNextChunk()) return -1
+            readNextChunk()
         }
 
         val available = currentChunkPlaintext.size - currentChunkPos
@@ -49,18 +49,16 @@ class TrveChunkedInputStream(
         return toRead
     }
 
-    private fun readNextChunk(): Boolean {
+    private fun readNextChunk() {
         // Read 4-byte chunk length
         val lenBytes = ByteArray(4)
         var readLen = 0
         while (readLen < 4) {
             val r = underlying.read(lenBytes, readLen, 4 - readLen)
             if (r == -1) {
-                if (readLen == 0) {
-                    reachedEof = true
-                    return false
-                }
-                throw EOFException("Truncated chunk length prefix at chunk $chunkIndex")
+                // Only a chunk authenticated with isLast=true may end the stream.
+                // Running out of input anywhere else means data was cut off.
+                throw EOFException("Truncated TRVE stream before chunk $chunkIndex")
             }
             readLen += r
         }
@@ -98,7 +96,6 @@ class TrveChunkedInputStream(
 
         currentChunkPos = 0
         chunkIndex++
-        return true
     }
 
     override fun skip(n: Long): Long {

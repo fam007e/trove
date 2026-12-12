@@ -166,6 +166,11 @@ class TroveTabBar @JvmOverloads constructor(
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = false
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // The bar itself has nothing to click; consume the touch so it does not fall through to
+        // the page underneath, and report the tap for accessibility services.
+        if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
         return true
     }
+
+    override fun performClick(): Boolean = super.performClick()
 }

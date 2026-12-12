@@ -3,8 +3,8 @@ package com.trove.core.net.cloud
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.PosixPermissions
 import com.trove.core.fs.Result
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
+import com.trove.core.fs.copyThroughStreams
+import com.trove.core.fs.moveThroughStreams
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -52,7 +52,7 @@ class TeraBoxFileItem(
         }
     }
 
-    private val httpClient = HttpClient(OkHttp)
+    private val httpClient get() = CloudHttp.client
 
     override val permissions: PosixPermissions =
         if (isDirectory) PosixPermissions.DIRECTORY_DEFAULT else PosixPermissions.DEFAULT
@@ -251,16 +251,7 @@ class TeraBoxFileItem(
     override suspend fun copyTo(dest: FileItem): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             if (dest !is TeraBoxFileItem) {
-                val input = openInputStream()
-                if (input is Result.Failure) return@withContext Result.Failure(input.exception)
-                val created = dest.createFile(name)
-                if (created is Result.Failure) return@withContext Result.Failure(created.exception)
-                val os = (created as Result.Success).value.openOutputStream()
-                if (os is Result.Failure) return@withContext Result.Failure(os.exception)
-                (input as Result.Success).value.use { i ->
-                    (os as Result.Success).value.use { o -> i.copyTo(o) }
-                }
-                return@withContext created
+                return@withContext copyThroughStreams(dest)
             }
 
             val filelist = JSONArray().put(
@@ -305,9 +296,7 @@ class TeraBoxFileItem(
     override suspend fun moveTo(destDir: FileItem, newName: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             if (destDir !is TeraBoxFileItem) {
-                val copied = copyTo(destDir)
-                if (copied is Result.Success) delete()
-                return@withContext copied
+                return@withContext moveThroughStreams(destDir, newName)
             }
 
             val filelist = JSONArray().put(

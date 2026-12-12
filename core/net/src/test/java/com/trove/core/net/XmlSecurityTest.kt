@@ -44,8 +44,9 @@ class XmlSecurityTest {
         val item = WebDavFileItem(client, "https://example.com/remote.php/webdav", "/remote.php/webdav", "webdav", _isDirectory = true)
 
         val result = item.listFiles()
-        // Must complete safely: either successful parse without resolving entity or graceful failure
-        assertTrue(result is com.trove.core.fs.Result)
+        // Must complete safely: either successful parse without resolving entity or graceful failure.
+        // Reaching this line without an exception or hang is the assertion; the outcome may be either.
+        assertTrue(result is com.trove.core.fs.Result.Success || result is com.trove.core.fs.Result.Failure)
     }
 
     @Test
