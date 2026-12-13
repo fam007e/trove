@@ -44,6 +44,7 @@ Thumbs.db
 
 # Mimosa security state
 .mimosa/
+**/.mimosa/
 
 
 # Release signing secrets (see signing/RELEASE_SIGNING.md)

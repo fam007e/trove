@@ -66,6 +66,19 @@ Verification scripts in `scripts/`:
 bash scripts/ci_reproducibility_test.sh   # full local audit (~2× release build)
 ```
 
+## Dependency verification
+
+`gradle/verification-metadata.xml` holds a SHA-256 for every resolved artifact (build plugins included); a mismatch or an unlisted artifact fails the build. After changing a version in `gradle/libs.versions.toml` or the wrapper, regenerate it on a machine with network access and review that the diff only **adds** entries:
+
+```bash
+./gradlew --write-verification-metadata sha256 lintDebug assembleRelease test --no-daemon
+git diff --stat gradle/
+```
+
+Dependabot version bumps need the same regeneration step.
+
+When bumping Gradle, use `./gradlew wrapper --gradle-version <v>`, compare `gradle/wrapper/gradle-wrapper.jar` with the published checksum for that version (`sha256sum`, then `curl -fsSL https://services.gradle.org/distributions/gradle-<v>-wrapper.jar.sha256`), and update `distributionSha256Sum` to the `-bin.zip` checksum from `https://services.gradle.org/distributions/gradle-<v>-bin.zip.sha256`.
+
 ## Signing layout
 
 `signing/keystore.properties` (gitignored) configures the release signing config consumed by `app/build.gradle.kts`. The keystore itself lives outside the repo — see [Releases](releases.md) for the identity chain and the one script allowed to touch it (`scripts/sign-release.sh`).
