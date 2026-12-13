@@ -27,7 +27,8 @@ This is what keeps the Apache-2.0 licensing clean and the F-Droid submission unp
 | Breadcrumb with tail-truncation + disk-usage chip | ✅ |
 | Selection ops (copy/move/extract/archive/share/rename/info/checksum) | ✅ |
 | Recursive bounded search + select-by-pattern | ✅ |
-| Archive create/extract (ZIP, 7Z, TAR+gz/bz2/xz, RAR browse) | ✅ |
+| Archive create/extract (ZIP, 7Z, TAR+gz/bz2/xz) | ✅ |
+| RAR browse/extract | ❌ not implemented (no decoder; `.rar` is recognized by name only) |
 | Recycle bin with restore + permanent delete | ✅ |
 | Text editor, APK install dialog, open-any-file via FileProvider | ✅ |
 | Network places (FTP/SFTP/SMB/WebDAV) + remote tabs | ✅ |
@@ -49,9 +50,14 @@ Storage cleaning goes beyond what MiXplorer offers; it follows the interaction m
 | App Cleaner | Clears expendable caches of installed apps | Public caches without root; private caches with root (`su`), or via accessibility automation |
 | Corpse Finder | Finds and removes data left by uninstalled apps | Root areas (`/data/data`, `/data/app-lib`) via `su`; external areas via all-files access |
 | Deduplicator | Finds byte-identical files (size → head-hash → full SHA-256), keep-oldest policy with per-copy "keep this one" override; name-matching default | User storage, no root needed |
-| System Cleaner | Toggleable filters: thumbnails, logs, temp/backup files, empty dirs, root crash-report areas | User storage; root areas via `su` |
+| System Cleaner | Toggleable filters: thumbnails, logs, temp/backup files, empty dirs, root crash-report areas, plus your own filters (name pattern, regex, extensions, folder, size, age; JSON import/export) | User storage; root areas via `su` |
+| Storage Analyzer / Space report | Where the space went, largest files, free-space trend, and what the cleaner has freed | User storage |
+| AppControl | App list with settings, system uninstall, and (root) disable / force-stop; protected packages cannot be touched | Uninstall via the system dialog; root for the rest |
+| Scheduler / uninstall watcher | Periodic storage check and leftover notification; never deletes | JobScheduler, notifications |
+| Swiper | Go through files one at a time: keep or mark for deletion, with undo | User storage |
+| Squeezer | Re-encode large photos smaller (copy by default, optional replace) | User storage |
 
-Device-verified on a rooted handset (Magisk grant: live scans and cleans through the direct-`su` path) and for the no-root route (accessibility automation live-tested driving the system "Clear cache" flow). See [Security model → Cleaner & root shell](security.md#cleaner--root-shell) for the hardening and [Roadmap](roadmap.md) for what is not done yet.
+Device-verified (App Cleaner, Corpse Finder, Deduplicator and the original System Cleaner filters) on a rooted handset (Magisk grant: live scans and cleans through the direct-`su` path) and for the no-root route (accessibility automation live-tested driving the system "Clear cache" flow). The newer tools (custom filters, Storage Analyzer, AppControl, Scheduler, uninstall watcher, Swiper, Squeezer, settings backup) are unit-tested and lint-clean but not yet device-verified (see the [Roadmap](roadmap.md)). See [Security model → Cleaner & root shell](security.md#cleaner--root-shell) and [Storage tools](security.md#storage-tools) for the hardening and [Roadmap](roadmap.md) for what is not done yet.
 
 ## UI decisions that intentionally diverge
 

@@ -7,9 +7,9 @@ title: Building
 ## Prerequisites
 
 - **JDK 21 LTS** (Temurin recommended)
-- **Android SDK**, compileSdk/targetSdk **35**, minSdk **30** (Android 11+)
+- **Android SDK**, compileSdk/targetSdk **36**, minSdk **30** (Android 11+)
 - `local.properties` pointing at the SDK (`sdk.dir=…`) — gitignored; without it AGP fails on license checks
-- Gradle wrapper included (Gradle 9.9.0, AGP 9.5.1, Kotlin 2.4.21 — pinned in `gradle/libs.versions.toml`)
+- Gradle wrapper included (Gradle 9.9.4, AGP 9.5.3, Kotlin 2.4.21 — AGP/Kotlin/SDK levels pinned in `gradle/libs.versions.toml`, the Gradle version and its `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties`)
 
 ## Common commands
 

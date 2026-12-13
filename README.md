@@ -14,8 +14,9 @@ Trove is an open-source, reproducible Android file manager designed for security
 
 - One unified virtual filesystem (`FileItem`): **local · SAF · FTP/SFTP/SMB/WebDAV · cloud (Drive, Dropbox, OneDrive, MediaFire, TeraBox) · inside-archive · encrypted vault · MediaStore**
 - Dual-pane browsing with per-pane tabs, thumbnails, folder sizes, recursive search, selection ops, recycle bin with restore
-- Built-in engines: archive (ZIP/7Z/TAR/GZ/BZ2/XZ/RAR), image, PDF, Media3 player, universal metadata tagger
-- **Storage cleaning**: App Cleaner (caches), Corpse Finder (uninstalled-app leftovers), Deduplicator (content + name matching), System Cleaner (filters) — hardened direct-`su` path for private data, accessibility automation for root-less cache clearing
+- Built-in engines: archive (ZIP/7Z/TAR/GZ/BZ2/XZ), image, PDF, Media3 player, universal metadata tagger
+- **Storage cleaning**: App Cleaner (caches), Corpse Finder (uninstalled-app leftovers), Deduplicator (content + name matching), System Cleaner (built-in and your own filters) — hardened direct-`su` path for private data, accessibility automation for root-less cache clearing
+- **Storage tools**: Storage Analyzer with free-space history, Space report, AppControl (uninstall; disable/force-stop with root), Scheduler (periodic check that only notifies, never deletes), uninstall watcher (opt-in), Swiper (keep/delete file by file), Squeezer (shrink photos; copies by default), settings backup/restore
 - Encrypted vault: chunked **AES-256-GCM**, **Argon2id**, passphrase unlock (file names are not encrypted)
 - Embedded **FTP/WebDAV/SFTP** servers; Termux integration; Shizuku **privilege layer** (root-capable)
 - **Reproducible builds** to the F-Droid RBU standard; CI builds unsigned APKs, signing never leaves the maintainer's machine
@@ -34,12 +35,12 @@ Trove is organized into decoupled Gradle modules operating over a unified virtua
 - **`:core:crypto`**: AES-256-GCM chunked streaming AEAD vault, Argon2id key derivation, and Keystore-sealed credentials.
 - **`:server:ftp`**, **`:server:webdav`**, **`:server:sftp`**: Embedded background file servers.
 - **`:privilege`**: Root and Shizuku IPC service with caller UID validation.
-- **`:feature:archive`**: Container browsing and extraction for ZIP, 7Z, TAR, GZ, BZ2, XZ, and RAR.
+- **`:feature:archive`**: Container browsing and extraction for ZIP, 7Z, TAR, GZ, BZ2 and XZ (RAR files are recognized by name only; there is no RAR decoder).
 - **`:feature:image`**: Gallery viewer with bounds-first decoding, bitmap pooling, and EXIF orientation handling.
 - **`:feature:pdf`**: Document viewer with day/night modes, text extraction, and PDFBox integration.
 - **`:feature:tagger`**: Universal metadata reader/editor for audio, image, video, and ebook files.
 - **`:feature:media`**: Media3 ExoPlayer engine with custom `FileItemDataSource` streaming bridge.
-- **`:feature:cleaner`**: Storage cleaning engines (App Cleaner, Corpse Finder, Deduplicator, System Cleaner) with a persistent sentinel-framed `su` shell and an accessibility automation service.
+- **`:feature:cleaner`**: Storage cleaning engines (App Cleaner, Corpse Finder, Deduplicator, System Cleaner with custom filters) and storage tools (Storage Analyzer, Space report, AppControl, Scheduler, uninstall watcher, Swiper, Squeezer, settings backup), with a persistent sentinel-framed `su` shell and an accessibility automation service.
 
 Deep dive: [docs/architecture.md](docs/architecture.md).
 
@@ -47,7 +48,7 @@ Deep dive: [docs/architecture.md](docs/architecture.md).
 
 Prerequisites:
 - JDK 21 LTS
-- Android SDK (API Level 35, Build Tools 35.0.0)
+- Android SDK platform API level 36 (`compileSdk`/`targetSdk` 36, `minSdk` 30)
 
 ```bash
 ./gradlew test              # unit tests
@@ -68,7 +69,7 @@ Details, gotchas and the reproducibility contract: [docs/building.md](docs/build
 ## F-Droid Reproducible Builds
 
 Trove adheres to F-Droid reproducible build standards:
-- Immutable dependency catalog (`gradle/libs.versions.toml`).
+- Immutable dependency catalog (`gradle/libs.versions.toml`) and checksum-verified dependencies (`gradle/verification-metadata.xml`); the Gradle distribution is pinned by SHA-256 in the wrapper.
 - Stable resource IDs enabled via `stable_ids.txt`.
 - Parameter assertion stripping in release builds.
 - Reproducibility verification script located at `scripts/verify_repro.sh`.
