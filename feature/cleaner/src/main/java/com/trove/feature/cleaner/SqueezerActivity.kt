@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
-import android.media.ExifInterface
 import android.os.Bundle
 import android.os.Environment
 import android.text.format.Formatter
@@ -15,6 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.lifecycleScope
 import com.trove.feature.cleaner.squeezer.SqueezeCandidate
 import com.trove.feature.cleaner.squeezer.SqueezeMode

@@ -1,9 +1,9 @@
 [versions]
-agp             = "9.5.1"
+agp             = "9.5.3"
 kotlin          = "2.4.21"
-compileSdk      = "35"
+compileSdk      = "36"
 minSdk          = "30"
-targetSdk       = "35"
+targetSdk       = "36"
 
 # Third-party libraries
 sshj            = "0.38.0"
