@@ -44,7 +44,18 @@ class TroveBreadcrumbBar @JvmOverloads constructor(
 
     /** Rect → segment index it navigates to (the ellipsis maps to the first
      *  hidden ancestor). Kept inside the view bounds — never spilling over. */
-    private val segmentRects = mutableListOf<Pair<RectF, Int>>()
+    // Hit areas are rebuilt on every draw; reuse the rectangles instead of allocating new ones.
+    private val hitRects = ArrayList<RectF>()
+    private var hitIndexes = IntArray(16)
+    private var hitCount = 0
+
+    private fun addHit(l: Float, t: Float, r: Float, b: Float, index: Int) {
+        if (hitCount == hitRects.size) hitRects.add(RectF())
+        if (hitCount == hitIndexes.size) hitIndexes = hitIndexes.copyOf(hitCount * 2)
+        hitRects[hitCount].set(l, t, r, b)
+        hitIndexes[hitCount] = index
+        hitCount++
+    }
     private var onSegmentClickListener: ((Int) -> Unit)? = null
 
     init {
@@ -73,7 +84,7 @@ class TroveBreadcrumbBar @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        segmentRects.clear()
+        hitCount = 0
         if (segments.isEmpty()) return
 
         // Overflowing text would paint under the sibling disk-usage chip, so
@@ -120,9 +131,7 @@ class TroveBreadcrumbBar @JvmOverloads constructor(
         if (from > 0) {
             val baseline = centerY - (textPaint.descent() + textPaint.ascent()) / 2
             canvas.drawText("…", x, baseline, textPaint)
-            segmentRects.add(
-                RectF(0f, 0f, x + ellipsisWidth + sepWidth / 2, height.toFloat()) to (from - 1)
-            )
+            addHit(0f, 0f, x + ellipsisWidth + sepWidth / 2, height.toFloat(), from - 1)
             x += ellipsisWidth + sepWidth
         }
         for (i in from until segments.size) {
@@ -134,12 +143,10 @@ class TroveBreadcrumbBar @JvmOverloads constructor(
             val baseline = centerY - (paint.descent() + paint.ascent()) / 2
             canvas.drawText(text, x, baseline, paint)
 
-            segmentRects.add(
-                RectF(
-                    x - context.dp(4f), 0f,
-                    minOf(x + textWidth + context.dp(4f), width.toFloat()),
-                    height.toFloat()
-                ) to i
+            addHit(
+                x - context.dp(4f), 0f,
+                minOf(x + textWidth + context.dp(4f), width.toFloat()),
+                height.toFloat(), i
             )
             x += textWidth
 
@@ -156,8 +163,10 @@ class TroveBreadcrumbBar @JvmOverloads constructor(
         if (event.action == MotionEvent.ACTION_UP) {
             val x = event.x
             val y = event.y
-            for ((rect, index) in segmentRects) {
-                if (rect.contains(x, y)) {
+            for (n in 0 until hitCount) {
+                val index = hitIndexes[n]
+                if (hitRects[n].contains(x, y)) {
+                    performClick()
                     // Subtle tap feedback
                     animate()
                         .alpha(0.85f)
@@ -173,4 +182,6 @@ class TroveBreadcrumbBar @JvmOverloads constructor(
         }
         return true
     }
+
+    override fun performClick(): Boolean = super.performClick()
 }

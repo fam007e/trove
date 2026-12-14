@@ -85,6 +85,9 @@ class SFTPFileItem(
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
+            if (findChild(name) is Result.Success) {
+                return@withContext Result.Failure(java.nio.file.FileAlreadyExistsException(name))
+            }
             session.useClient { client ->
                 val newPath = if (path.endsWith("/")) "$path$name" else "$path/$name"
                 client.open(newPath, setOf(net.schmizz.sshj.sftp.OpenMode.CREAT, net.schmizz.sshj.sftp.OpenMode.WRITE)).close()
@@ -152,6 +155,9 @@ class SFTPFileItem(
             session.useClient { client ->
                 val parent = path.substringBeforeLast("/", "/")
                 val newPath = if (parent.endsWith("/")) "$parent$newName" else "$parent/$newName"
+                if (remoteExists(client, newPath)) {
+                    return@useClient Result.Failure(java.nio.file.FileAlreadyExistsException(newName))
+                }
                 client.rename(path, newPath)
                 val attributes = client.stat(newPath)
                 val components = PathComponents(parent, newName, "/")
@@ -186,6 +192,9 @@ class SFTPFileItem(
             try {
                 session.useClient { client ->
                     val newPath = if (destDir.path.endsWith("/")) "${destDir.path}$newName" else "${destDir.path}/$newName"
+                    if (remoteExists(client, newPath)) {
+                        return@useClient Result.Failure(java.nio.file.FileAlreadyExistsException(newName))
+                    }
                     client.rename(path, newPath)
                     val attributes = client.stat(newPath)
                     val components = PathComponents(destDir.path, newName, "/")
@@ -240,6 +249,10 @@ class SFTPFileItem(
             Result.Failure(e)
         }
     }
+
+    /** SFTP servers disagree on what RENAME does to an existing target (OpenSSH refuses, others
+     *  replace it), so check first. statExistence returns null for a missing path. */
+    private fun remoteExists(client: SFTPClient, p: String): Boolean = client.statExistence(p) != null
 
     override suspend fun exists(): Boolean = withContext(Dispatchers.IO) {
         try {

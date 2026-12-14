@@ -27,6 +27,7 @@ data class TrveHeader(
         const val MAGIC = 0x54525645 // "TRVE" in ASCII
         const val CURRENT_VERSION: Byte = 0x01
         const val DEFAULT_CHUNK_SIZE = 64 * 1024 // 64 KB
+        const val MAX_CHUNK_SIZE = 16 * 1024 * 1024
         const val SALT_LENGTH = 32
         const val NONCE_PREFIX_LENGTH = 8
         const val HEADER_SIZE = 4 + 1 + SALT_LENGTH + NONCE_PREFIX_LENGTH + 4 + 8 // 57 bytes
@@ -59,6 +60,8 @@ data class TrveHeader(
 
             val chunkSize = buf.int
             val plaintextLength = buf.long
+            // The header is not authenticated, so bound what it can make us allocate.
+            require(chunkSize in 1..MAX_CHUNK_SIZE) { "Invalid TRVE chunk size: $chunkSize" }
 
             return TrveHeader(version, salt, noncePrefix, chunkSize, plaintextLength)
         }

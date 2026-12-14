@@ -2,6 +2,7 @@ package com.trove.feature.tagger
 
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.Result
+import com.trove.core.fs.replaceContents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jaudiotagger.audio.AudioFileIO
@@ -65,73 +66,28 @@ object AudioTagEditor : TroveMetadataEditor {
         item: FileItem,
         bundle: MetadataBundle
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        var original: File? = null
+        var work: File? = null
+        var keepOriginal = false
         try {
-            val tempFile = stageToTemp(item)
-            try {
-                val audioFile = AudioFileIO.read(tempFile)
-                val tag = audioFile.tagOrCreateAndSetDefault
-                applyBundle(tag, bundle)
-                audioFile.commit()
+            // `original` stays untouched so a failed save can put the file back (see replaceContents).
+            original = stageToTemp(item)
+            work = File.createTempFile("trove_tag_work_", "_${item.name}")
+            original.copyTo(work, overwrite = true)
 
-                // Copy the modified temp file back to the original location.
-                // This is the "commit → rename" dance from MiX's Tagger engine.
-                val tempItem = object : FileItem {
-                    override val name = tempFile.name
-                    override val path = tempFile.absolutePath
-                    override val size = tempFile.length()
-                    override val lastModified = tempFile.lastModified()
-                    override val isDirectory = false
-                    override val permissions = item.permissions
-                    override val mimeType = item.mimeType
+            val audioFile = AudioFileIO.read(work)
+            applyBundle(audioFile.tagOrCreateAndSetDefault, bundle)
+            audioFile.commit()
+            AudioFileIO.read(work) // the edited copy must still parse before it replaces anything
 
-                    override suspend fun listFiles() = Result.Failure(
-                        UnsupportedOperationException("temp file")
-                    )
-                    override suspend fun openInputStream() =
-                        Result.Success(tempFile.inputStream() as java.io.InputStream)
-                    override suspend fun openOutputStream(append: Boolean) =
-                        Result.Success(tempFile.outputStream() as java.io.OutputStream)
-                    override suspend fun createFile(name: String) = Result.Failure(
-                        UnsupportedOperationException("temp file")
-                    )
-                    override suspend fun createDirectory(name: String) = Result.Failure(
-                        UnsupportedOperationException("temp file")
-                    )
-                    override suspend fun delete() = Result.Success(Unit)
-                    override suspend fun rename(newName: String) = Result.Failure(
-                        UnsupportedOperationException("temp file")
-                    )
-                    override suspend fun copyTo(dest: FileItem) = Result.Failure(
-                        UnsupportedOperationException("temp file")
-                    )
-                    override suspend fun moveTo(destDir: FileItem, newName: String) =
-                        Result.Failure(UnsupportedOperationException("temp file"))
-                    override suspend fun findChild(name: String) = Result.Failure(
-                        UnsupportedOperationException("temp file")
-                    )
-                    override suspend fun getParent() = Result.Success<FileItem?>(null)
-                    override suspend fun exists() = tempFile.exists()
-                }
-
-                // Write the modified content back through FileItem's stream API
-                val srcStream = tempItem.openInputStream()
-                val dstStream = item.openOutputStream(append = false)
-                when (dstStream) {
-                    is Result.Success -> {
-                        srcStream.value.use { src ->
-                            dstStream.value.use { dst ->
-                                src.copyTo(dst, bufferSize = 8192)
-                            }
-                        }
-                        Result.Success(Unit)
-                    }
-                    is Result.Failure -> Result.Failure(dstStream.exception)
-                }
-            } finally {
-                tempFile.delete()
-            }
+            val result = replaceContents(item, work, original)
+            keepOriginal = result is Result.Failure
+            result
         } catch (e: Exception) {
             Result.Failure(e)
+        } finally {
+            work?.delete()
+            if (!keepOriginal) original?.delete()
         }
     }
 
@@ -157,9 +113,7 @@ object AudioTagEditor : TroveMetadataEditor {
     private fun buildBundle(header: AudioHeader, tag: Tag?): MetadataBundle {
         val bundle = MetadataBundle(
             title       = tag?.safeGet(FieldKey.TITLE),
-            artists     = tag?.safeGet(FieldKey.ARTIST)?.split("; ", ", ")
-                            ?.map { it.trim() }?.filter { it.isNotEmpty() }
-                            ?: emptyList(),
+            artists     = ArtistTags.split(tag?.safeGet(FieldKey.ARTIST)),
             album       = tag?.safeGet(FieldKey.ALBUM),
             albumArtist = tag?.safeGet(FieldKey.ALBUM_ARTIST),
             genre       = tag?.safeGet(FieldKey.GENRE),

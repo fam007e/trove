@@ -36,9 +36,7 @@ class TabState {
     fun remove(index: Int): Boolean {
         if (index !in labels.indices) return false
         labels.removeAt(index)
-        if (selectedIndex >= labels.size) {
-            selectedIndex = (labels.size - 1).coerceAtLeast(0)
-        }
+        selectedIndex = selectionAfterRemove(selectedIndex, index, labels.size)
         return true
     }
 
@@ -54,6 +52,18 @@ class TabState {
     }
 
     companion object {
+        /**
+         * Which tab is selected after tab [removed] is closed while [selected] was showing.
+         * Closing a tab to the left shifts everything down, so the selection moves with its
+         * tab; closing the selected tab shows the tab that slid into its place (or the new
+         * last one). Closing a tab to the right changes nothing.
+         */
+        fun selectionAfterRemove(selected: Int, removed: Int, newSize: Int): Int {
+            if (newSize <= 0) return 0
+            val shifted = if (removed < selected) selected - 1 else selected
+            return shifted.coerceIn(0, newSize - 1)
+        }
+
         /**
          * Maps a touch x-coordinate within [width] to a tab index among [count]
          * tabs. Returns -1 when there are no tabs or no measurable width.

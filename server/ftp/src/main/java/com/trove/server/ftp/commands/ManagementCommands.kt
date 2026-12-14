@@ -1,13 +1,16 @@
 package com.trove.server.ftp.commands
 
+import com.trove.server.ftp.isRoot
+import com.trove.server.ftp.resolveParent
+import com.trove.server.ftp.resolvePath
+
 import com.trove.core.fs.Result
-import com.trove.core.fs.resolve
 import com.trove.server.ftp.FtpSession
 import java.io.Writer
 
 class DeleCommand : FtpCommand {
     override suspend fun execute(session: FtpSession, argument: String, writer: Writer) {
-        val result = session.currentDirectory.findChild(argument)
+        val result = session.resolvePath(argument)
         if (result is Result.Success) {
             val item = result.value
             if (item.isDirectory) {
@@ -26,7 +29,8 @@ class DeleCommand : FtpCommand {
 
 class MkdCommand : FtpCommand {
     override suspend fun execute(session: FtpSession, argument: String, writer: Writer) {
-        when (val result = session.currentDirectory.createDirectory(argument)) {
+        val made = session.resolveParent(argument).flatMap { (parent, name) -> parent.createDirectory(name) }
+        when (val result = made) {
             is Result.Success -> writer.writeResponse(257, "\"$argument\" created.")
             is Result.Failure -> writer.writeResponse(550, "Create directory failed: ${result.exception.message}")
         }
@@ -35,10 +39,12 @@ class MkdCommand : FtpCommand {
 
 class RmdCommand : FtpCommand {
     override suspend fun execute(session: FtpSession, argument: String, writer: Writer) {
-        val result = session.currentDirectory.findChild(argument)
+        val result = session.resolvePath(argument)
         if (result is Result.Success) {
             val item = result.value
-            if (!item.isDirectory) {
+            if (session.isRoot(item)) {
+                writer.writeResponse(550, "Cannot remove the root directory.")
+            } else if (!item.isDirectory) {
                 writer.writeResponse(550, "Item is not a directory.")
             } else {
                 when (val deleteResult = item.delete()) {
@@ -54,8 +60,12 @@ class RmdCommand : FtpCommand {
 
 class RnfrCommand : FtpCommand {
     override suspend fun execute(session: FtpSession, argument: String, writer: Writer) {
-        val result = session.currentDirectory.findChild(argument)
+        val result = session.resolvePath(argument)
         if (result is Result.Success) {
+            if (session.isRoot(result.value)) {
+                writer.writeResponse(550, "Cannot rename the root directory.")
+                return
+            }
             session.renameFrom = result.value
             writer.writeResponse(350, "File exists, ready for destination name.")
         } else {
@@ -72,21 +82,10 @@ class RntoCommand : FtpCommand {
             return
         }
 
-        val destDirPath = if (argument.contains("/")) argument.substringBeforeLast("/") else ""
-        val newName = if (argument.contains("/")) argument.substringAfterLast("/") else argument
-        
-        val destDirResult = if (destDirPath.isEmpty()) {
-            if (argument.startsWith("/")) Result.Success(session.rootDirectory)
-            else Result.Success(session.currentDirectory)
-        } else {
-            val base = if (argument.startsWith("/")) session.rootDirectory else session.currentDirectory
-            val relativePath = if (argument.startsWith("/")) destDirPath.substring(1) else destDirPath
-            base.resolve(relativePath, jailRoot = session.rootDirectory)
-        }
-
-        when (destDirResult) {
+        when (val target = session.resolveParent(argument)) {
             is Result.Success -> {
-                when (val result = from.moveTo(destDirResult.value, newName)) {
+                val (destDir, newName) = target.value
+                when (val result = from.moveTo(destDir, newName)) {
                     is Result.Success -> {
                         session.renameFrom = null
                         writer.writeResponse(250, "Rename successful.")
@@ -97,7 +96,7 @@ class RntoCommand : FtpCommand {
                 }
             }
             is Result.Failure -> {
-                writer.writeResponse(550, "Target directory not found: ${destDirResult.exception.message}")
+                writer.writeResponse(550, "Target directory not found: ${target.exception.message}")
             }
         }
     }

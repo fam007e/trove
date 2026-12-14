@@ -64,7 +64,7 @@ class FileItemResolveTest {
         val result = rootWithDir.resolve("dir/leaf")
         assertTrue(result is Result.Success)
         assertEquals("leaf", (result as Result.Success).value.name)
-        assertEquals("/root/dir/leaf", (result as Result.Success).value.path)
+        assertEquals("/root/dir/leaf", result.value.path)
     }
 
     @Test

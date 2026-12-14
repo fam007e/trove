@@ -21,11 +21,20 @@ class SMBFileItem(
     internal val smbResource: SmbFile
 ) : FileItem {
 
+    // jcifs answers length()/isDirectory from cached attributes that expire after ~5 s and then
+    // go back to the network. These getters are read from onDraw on the UI thread, where that
+    // round trip throws NetworkOnMainThreadException; the old catch-all turned it into "0 B,
+    // regular file", so a folder repainted after the cache expired lost its folder look.
+    // Constructors run on Dispatchers.IO, so take one snapshot there, like FTP and SFTP do.
+    private val snapshotSize: Long = try { smbResource.length() } catch (e: Exception) { 0L }
+    private val snapshotModified: Long = try { smbResource.lastModified() } catch (e: Exception) { 0L }
+    private val snapshotIsDirectory: Boolean = try { smbResource.isDirectory } catch (e: Exception) { false }
+
     override val name: String get() = smbResource.name.removeSuffix("/")
     override val path: String get() = smbResource.canonicalPath
-    override val size: Long get() = try { smbResource.length() } catch (e: Exception) { 0L }
-    override val lastModified: Long get() = try { smbResource.lastModified() } catch (e: Exception) { 0L }
-    override val isDirectory: Boolean get() = try { smbResource.isDirectory } catch (e: Exception) { false }
+    override val size: Long get() = snapshotSize
+    override val lastModified: Long get() = snapshotModified
+    override val isDirectory: Boolean get() = snapshotIsDirectory
     
     override val permissions: PosixPermissions
         get() = if (isDirectory) PosixPermissions.DIRECTORY_DEFAULT else PosixPermissions.DEFAULT
@@ -76,6 +85,9 @@ class SMBFileItem(
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
+            if (findChild(name) is Result.Success) {
+                return@withContext Result.Failure(java.nio.file.FileAlreadyExistsException(name))
+            }
             session.useClient { context ->
                 val newFile = smbResource.resolve(name)
                 newFile.createNewFile()
@@ -137,6 +149,9 @@ class SMBFileItem(
             session.useClient { context ->
                 val parentUrl = smbResource.parent
                 val destFile = SmbFile(parentUrl + newName, context)
+                if (destFile.exists()) {
+                    return@useClient Result.Failure(java.nio.file.FileAlreadyExistsException(newName))
+                }
                 smbResource.renameTo(destFile)
                 Result.Success(SMBFileItem(session, destFile))
             }
@@ -169,6 +184,9 @@ class SMBFileItem(
                 session.useClient { context ->
                     val destParentUrl = destDir.smbResource.canonicalPath.let { if (it.endsWith("/")) it else "$it/" }
                     val destFile = SmbFile(destParentUrl + newName, context)
+                    if (destFile.exists()) {
+                        return@useClient Result.Failure(java.nio.file.FileAlreadyExistsException(newName))
+                    }
                     smbResource.renameTo(destFile)
                     Result.Success(SMBFileItem(session, destFile))
                 }

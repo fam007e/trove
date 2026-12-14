@@ -3,7 +3,9 @@ package com.trove.server.sftp
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import com.trove.core.fs.utils.ServerForeground
 import com.trove.core.crypto.auth.CredentialManager
+import com.trove.core.crypto.auth.ServerLogin
 import com.trove.core.fs.utils.NetworkUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +20,7 @@ class SftpServerService : Service() {
     private var sftpServerManager: SftpServerManager? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ServerForeground.enter(this, 2222, "SFTP server running")
         val port = intent?.getIntExtra("port", 2222) ?: 2222
         val rootPath = intent?.getStringExtra("rootPath") ?: "/sdcard"
 
@@ -25,16 +28,11 @@ class SftpServerService : Service() {
             val credentialManager = CredentialManager(this)
 
             // If no credentials configured yet, store default admin credential
-            if (credentialManager.getAllCredentials().isEmpty()) {
-                val user = intent?.getStringExtra("user") ?: "admin"
-                val passHash = intent?.getStringExtra("pass_hash")
-                    ?: "\$2a\$10\$fy32JLXsrBesOAo.8Pa0DeamFvYJl2.7.1Lp0STVpgH1arVg1DAyW"
-                credentialManager.storeHash(user, passHash)
-            }
+            ServerLogin.getOrCreate(this)
 
             startSftpServer(port, rootPath, credentialManager)
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startSftpServer(port: Int, rootPath: String, credentialManager: CredentialManager) {

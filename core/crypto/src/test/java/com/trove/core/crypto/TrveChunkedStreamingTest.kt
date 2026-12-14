@@ -110,6 +110,18 @@ class TrveChunkedStreamingTest {
     }
 
     @Test
+    fun `test truncation at a chunk boundary is detected`() {
+        val cipherOut = ByteArrayOutputStream()
+        TrveChunkedOutputStream(cipherOut, testKey, testSalt, testNoncePrefix, chunkSize = 1024)
+            .use { it.write(ByteArray(3000)) }
+        // Keep the header and the first two whole chunks (4B length + 1024 + 16B tag).
+        val cut = cipherOut.toByteArray().copyOf(TrveHeader.HEADER_SIZE + 2 * (4 + 1024 + 16))
+        assertThrows(java.io.EOFException::class.java) {
+            TrveChunkedInputStream(ByteArrayInputStream(cut), testKey).readBytes()
+        }
+    }
+
+    @Test
     fun `test wrong key fails authentication`() {
         val original = "Sensitive data".toByteArray()
 

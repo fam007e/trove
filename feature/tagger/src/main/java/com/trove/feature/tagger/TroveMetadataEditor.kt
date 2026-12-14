@@ -77,12 +77,10 @@ sealed interface TroveMetadataEditor {
         fun isTaggable(item: FileItem): Boolean = forItem(item) != null
 
         /**
-         * File extensions where EXIF write-back is supported.
-         * Directly from MiX: Commands.getExifSupportedExtensions().
+         * Extensions whose EXIF can be written back. AndroidX ExifInterface can only save
+         * JPEG, PNG, WebP and DNG; for TIFF and the other RAW formats it throws, so offering
+         * an edit there could only fail. Those stay readable.
          */
-        val EXIF_WRITABLE_EXTENSIONS = setOf(
-            "jpg", "jpeg", "jpe", "png", "tiff", "tif",
-            "arw", "cr2", "nef", "orf", "rw2", "jxl", "webp"
-        )
+        val EXIF_WRITABLE_EXTENSIONS = setOf("jpg", "jpeg", "jpe", "png", "webp", "dng")
     }
 }

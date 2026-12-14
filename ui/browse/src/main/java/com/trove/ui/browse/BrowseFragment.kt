@@ -34,6 +34,8 @@ import com.trove.feature.media.MediaHelper
 import com.trove.feature.media.TrovePlayerActivity
 import com.trove.feature.media.TroveMediaRegistry
 import com.trove.ui.widgets.TroveBreadcrumbBar
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +51,7 @@ class BrowseFragment : Fragment() {
     /** Actions dispatched from the activity's overflow menu. */
     enum class MenuAction {
         SORT_NAME, SORT_SIZE, SORT_DATE, TOGGLE_HIDDEN,
-        NEW_FOLDER, SERVER_FTP, SERVER_WEBDAV, SERVER_SFTP
+        NEW_FOLDER, VAULT, SERVER_FTP, SERVER_WEBDAV, SERVER_SFTP
     }
 
     private lateinit var recyclerView: RecyclerView
@@ -275,6 +277,8 @@ class BrowseFragment : Fragment() {
                     adapter.toggleSelection(item)
                 } else if (item.isDirectory) {
                     loadDirectory(item)
+                } else if (item is com.trove.core.crypto.VaultFileItem) {
+                    openVaultFile(item)
                 } else if (item.name.substringAfterLast('.', "").lowercase() == "apk") {
                     openApkDialog(item)
                 } else if (ArchiveType.isArchive(item)) {
@@ -485,6 +489,46 @@ class BrowseFragment : Fragment() {
         }
     }
 
+    /**
+     * Viewers read plain paths and a vault file is ciphertext, so images and PDFs are
+     * opened from a short-lived decrypted copy (see [VaultTempFiles]). Other types are
+     * not opened: the editor would write plaintext back, and the player needs seeking.
+     */
+    private fun openVaultFile(item: FileItem) {
+        val ctx = context ?: return
+        val isImage = ImageDecoderUtils.isImage(item.name)
+        val isPdf = TrovePdfDocument.isPdf(item.name)
+        if (!isImage && !isPdf) {
+            Toast.makeText(ctx, "Only images and PDFs open inside a vault. Copy other files out to open them.", Toast.LENGTH_LONG).show()
+            return
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            val copy = withContext(Dispatchers.IO) { VaultTempFiles.decrypt(ctx.cacheDir, item) }
+            when (copy) {
+                is Result.Failure -> Toast.makeText(ctx, "Cannot open: ${copy.exception.message}", Toast.LENGTH_LONG).show()
+                is Result.Success -> {
+                    val intent = if (isImage) {
+                        Intent(ctx, TroveImageViewerActivity::class.java).apply {
+                            putStringArrayListExtra(TroveImageViewerActivity.EXTRA_IMAGE_PATHS, arrayListOf(copy.value.path))
+                            putExtra(TroveImageViewerActivity.EXTRA_START_INDEX, 0)
+                        }
+                    } else {
+                        Intent(ctx, TrovePdfViewerActivity::class.java).apply {
+                            putExtra(TrovePdfViewerActivity.EXTRA_PDF_PATH, copy.value.path)
+                        }
+                    }
+                    startTransitionActivity(intent)
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from a viewer (or a fresh start after a kill): no decrypted copy may outlive its use.
+        context?.cacheDir?.let { VaultTempFiles.purge(it) }
+    }
+
     private fun openPdfViewer(item: FileItem) {
         val intent = Intent(context, TrovePdfViewerActivity::class.java).apply {
             putExtra(TrovePdfViewerActivity.EXTRA_PDF_PATH, item.path)
@@ -601,6 +645,7 @@ class BrowseFragment : Fragment() {
             MenuAction.SORT_DATE -> reload()
             MenuAction.TOGGLE_HIDDEN -> reload()  // Value already toggled by BrowseActivity
             MenuAction.NEW_FOLDER -> showNewFolderDialog()
+            MenuAction.VAULT -> openVault()
             MenuAction.SERVER_FTP -> toggleServer(
                 com.trove.server.ftp.FtpServerService::class.java,
                 com.trove.server.ftp.FtpServerService.running, "FTP"
@@ -616,6 +661,14 @@ class BrowseFragment : Fragment() {
         }
     }
 
+    private fun openVault() {
+        val act = activity ?: return
+        val directory = currentDirectory ?: return
+        VaultDialog.show(act, viewLifecycleOwner.lifecycleScope, directory) { vault ->
+            addTabToActivity(vault, "🔒 ${vault.name}")
+        }
+    }
+
     fun reload() {
         (currentDirectory ?: rootDirectory)?.let { loadDirectory(it) }
     }
@@ -627,10 +680,52 @@ class BrowseFragment : Fragment() {
             ctx.stopService(intent)
             Toast.makeText(ctx, "$label server stopped", Toast.LENGTH_SHORT).show()
         } else {
-            ctx.startService(intent)
-            Toast.makeText(ctx, "$label server starting…", Toast.LENGTH_SHORT).show()
+            ctx.startForegroundService(intent)
+            showServerLogin(label)
         }
     }
+
+    private fun showServerLogin(label: String) {
+        val ctx = context ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val login = withContext(Dispatchers.IO) {
+                com.trove.core.crypto.auth.ServerLogin.getOrCreate(ctx)
+            }
+            val (scheme, port) = when (label) {
+                "FTP" -> "ftp" to 2121
+                "SFTP" -> "sftp" to 2222
+                else -> "https" to com.trove.server.webdav.WebDavServerService.DEFAULT_PORT
+            }
+            val host = withContext(Dispatchers.IO) { localIpv4() } ?: "<device IP>"
+            val note = when (scheme) {
+                "sftp" -> ""
+                "https" -> {
+                    // Self-signed: the client will warn. Accept only if it shows this fingerprint.
+                    val fingerprint = withContext(Dispatchers.IO) {
+                        com.trove.server.webdav.ServerCertificate
+                            .loadOrCreate(com.trove.server.webdav.WebDavServerService.certificateDir(ctx))
+                            .fingerprintSha256
+                    }
+                    "\n\nEncrypted with a self-signed certificate. Your client will warn about it; " +
+                        "accept it only if it shows this SHA-256 fingerprint:\n$fingerprint"
+                }
+                else -> "\n\nNot encrypted. Use only on a network you trust."
+            }
+            AlertDialog.Builder(ctx)
+                .setTitle("$label server")
+                .setMessage("$scheme://$host:$port\nUser: ${login.user}\nPassword: ${login.password}$note")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+    }
+
+    private fun localIpv4(): String? = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .firstOrNull { it is java.net.Inet4Address }
+            ?.hostAddress
+    }.getOrNull()
 
     private fun showNewFolderDialog() {
         val ctx = context ?: return
@@ -821,8 +916,9 @@ class BrowseFragment : Fragment() {
         if (items.isEmpty()) return
         val ctx = context ?: return
 
-        // Inside the recycle bin, delete means delete permanently.
-        if (isInTrash()) {
+        // Inside the recycle bin, delete means delete permanently. Vault files too:
+        // moving them to the bin would write a decrypted copy there.
+        if (isInTrash() || items.any { it is com.trove.core.crypto.VaultFileItem }) {
             AlertDialog.Builder(ctx)
                 .setTitle("Delete ${items.size} item(s) permanently?")
                 .setPositiveButton("Delete forever") { _, _ ->
@@ -921,33 +1017,77 @@ class BrowseFragment : Fragment() {
         move: Boolean,
         onComplete: (() -> Unit)? = null
     ) {
-        val ctx = context ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
+        val uiContext = context ?: return
+        val ctx = uiContext.applicationContext
+        val verb = if (move) "Moving" else "Copying"
+        val session = TransferSession(verb, items.size)
+        val dialog = AlertDialog.Builder(uiContext)
+            .setTitle(verb)
+            .setMessage(session.describe())
+            .setCancelable(false)
+            .setNegativeButton("Cancel") { _, _ -> session.cancel() }
+            .show()
+        progressDialog = dialog
+        FileOperations.scope.launch {
             var ok = 0
             var failed = 0
-            withContext(kotlinx.coroutines.Dispatchers.IO) {
-                items.forEach { item ->
-                    val res = if (move) item.moveTo(destDir, item.name)
-                    else item.copyTo(destDir)
-                    if (res is Result.Success) ok++ else failed++
+            var cancelled = false
+            val ticker = launch {
+                while (isActive) {
+                    delay(250)
+                    runCatching { dialog.setMessage(session.describe()) }
                 }
             }
-            adapter.clearSelection()
-            reload()
-            onComplete?.invoke()
-            val verb = if (move) "Moved" else "Copied"
+            try {
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    items.forEach { item ->
+                        val res = com.trove.core.fs.transferKeepingBoth(item, destDir, move, listener = session)
+                        if (res is Result.Success) ok++ else failed++
+                        session.itemFinished()
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // The user pressed Cancel. Whatever finished stays; the file in flight was removed.
+                cancelled = true
+            } finally {
+                ticker.cancel()
+                runCatching { dialog.dismiss() }
+                if (progressDialog === dialog) progressDialog = null
+            }
+            // The screen that started this may be gone by now.
+            if (view != null) {
+                adapter.clearSelection()
+                reload()
+            }
+            if (view != null) onComplete?.invoke()
+            val done = if (move) "Moved" else "Copied"
             Toast.makeText(
                 ctx,
-                "$verb $ok to ${destDir.path}" + if (failed > 0) " · $failed failed" else "",
+                (if (cancelled) "Cancelled · " else "") + "$done $ok to ${destDir.path}" +
+                    if (failed > 0) " · $failed failed" else "",
                 Toast.LENGTH_LONG
             ).show()
-        }
+        }.also { session.job = it }
+    }
+
+    /** Progress dialog of the running transfer, dismissed with the view so it cannot leak the activity. */
+    private var progressDialog: AlertDialog? = null
+
+    override fun onDestroyView() {
+        // The transfer keeps running in FileOperations.scope; only its window must go.
+        runCatching { progressDialog?.dismiss() }
+        progressDialog = null
+        super.onDestroyView()
     }
 
     private fun shareSelection() {
         val items = selectedList()
         if (items.isEmpty()) return
         val ctx = context ?: return
+        if (items.any { it is com.trove.core.crypto.VaultFileItem }) {
+            Toast.makeText(ctx, "Copy files out of the vault to share them", Toast.LENGTH_LONG).show()
+            return
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             val uris = withContext(kotlinx.coroutines.Dispatchers.IO) {
                 items.mapNotNull { item ->
@@ -1151,8 +1291,8 @@ class BrowseFragment : Fragment() {
         currentDirectory?.path?.startsWith(trashDir().path) == true
 
     private fun moveToTrash(items: List<FileItem>, onDone: () -> Unit) {
-        val ctx = context ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
+        val ctx = context?.applicationContext ?: return
+        FileOperations.scope.launch {
             val trash = withContext(Dispatchers.IO) {
                 val f = java.io.File(trashDir().path)
                 if (!f.exists()) f.mkdirs()
@@ -1160,7 +1300,6 @@ class BrowseFragment : Fragment() {
             }
             var ok = 0
             var failed = 0
-            val indexLines = mutableListOf<String>()
             withContext(Dispatchers.IO) {
                 items.forEach { item ->
                     var trashName = item.name
@@ -1172,15 +1311,13 @@ class BrowseFragment : Fragment() {
                     val res = item.moveTo(trash, trashName)
                     if (res is Result.Success) {
                         ok++
-                        indexLines += "$trashName|${item.path}"
+                        // Record each item at once, so an interrupted run stays restorable.
+                        java.io.File(trash.path, ".trove_trash_index.txt")
+                            .appendText("$trashName|${item.path}\n")
                     } else failed++
                 }
-                if (indexLines.isNotEmpty()) {
-                    val indexFile = java.io.File(java.io.File(trash.path), ".trove_trash_index.txt")
-                    indexFile.appendText(indexLines.joinToString("\n", postfix = "\n"))
-                }
             }
-            onDone()
+            if (view != null) onDone()
             Toast.makeText(ctx, "$ok moved to Recycle bin" + if (failed > 0) " · $failed failed" else "", Toast.LENGTH_LONG).show()
         }
     }
@@ -1192,8 +1329,8 @@ class BrowseFragment : Fragment() {
     private fun restoreSelection() {
         val items = selectedList()
         if (items.isEmpty()) return
-        val ctx = context ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
+        val ctx = context?.applicationContext ?: return
+        FileOperations.scope.launch {
             val index = withContext(Dispatchers.IO) {
                 try {
                     java.io.File(java.io.File(trashDir().path), ".trove_trash_index.txt")
@@ -1211,14 +1348,21 @@ class BrowseFragment : Fragment() {
                     if (original != null) {
                         val parent = java.io.File(original).parentFile
                         if (parent != null && parent.exists()) {
-                            val res = item.moveTo(LocalFileItem(parent), item.name)
+                            // Restore under the original name, not the de-duplicated trash name.
+                            val res = com.trove.core.fs.transferKeepingBoth(
+                                item, LocalFileItem(parent), move = true,
+                                wanted = java.io.File(original).name
+                            )
                             if (res is Result.Success) ok++ else failed++
                         } else failed++
                     } else failed++
                 }
             }
-            adapter.clearSelection()
-            reload()
+            // The screen that started this may be gone by now.
+            if (view != null) {
+                adapter.clearSelection()
+                reload()
+            }
             Toast.makeText(ctx, "Restored $ok" + if (failed > 0) " · $failed failed" else "", Toast.LENGTH_LONG).show()
         }
     }

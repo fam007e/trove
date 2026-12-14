@@ -58,7 +58,7 @@ object FsWalk {
         for (child in children) {
             if (child.isDirectory) freed += sizeOfDir(child, deadlineMs = 30_000).coerceAtLeast(0)
             else freed += child.length()
-            child.deleteRecursively()
+            com.trove.core.fs.SafeDelete.deleteTree(child)
         }
         return freed
     }

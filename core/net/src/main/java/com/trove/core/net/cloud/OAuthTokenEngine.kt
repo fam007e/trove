@@ -6,6 +6,7 @@ import io.ktor.client.request.forms.submitForm
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.Parameters
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -35,10 +36,17 @@ class OAuthTokenEngine(
 
     /** Active PKCE session state: verifier for the in-flight authorization. */
     private var pendingVerifier: String? = null
+    private var pendingState: String? = null
+
+    /** Serialises refreshes: providers that rotate refresh tokens invalidate the old one. */
+    private val refreshLock = kotlinx.coroutines.sync.Mutex()
 
     /** Current tokens (null until first successful exchange). */
     var tokens: OAuthTokens? = null
         private set
+
+    /** Called after a code exchange or refresh so the caller can persist. */
+    var onTokens: ((OAuthTokens) -> Unit)? = null
 
     /**
      * Step 1: Build the authorization URL the user will open in a browser.
@@ -47,6 +55,8 @@ class OAuthTokenEngine(
     fun buildAuthorizeUrl(): String {
         val verifier = PkceUtils.generateCodeVerifier()
         pendingVerifier = verifier
+        val state = OAuthState.generate()
+        pendingState = state
         val challenge = PkceUtils.computeCodeChallenge(verifier)
 
         return buildString {
@@ -54,7 +64,10 @@ class OAuthTokenEngine(
             append("?response_type=code")
             append("&client_id=").append(urlEncode(config.clientId))
             append("&redirect_uri=").append(urlEncode(config.redirectUri))
-            append("&scope=").append(urlEncode(config.scopes))
+            if (config.scopes.isNotEmpty()) append("&scope=").append(urlEncode(config.scopes))
+            // Dropbox's way of asking for a refresh token.
+            if (config.name == "Dropbox") append("&token_access_type=offline")
+            append("&state=").append(urlEncode(state))
             append("&code_challenge=").append(urlEncode(challenge))
             append("&code_challenge_method=S256")
             append("&access_type=offline")  // Request refresh token (Google-specific, harmless elsewhere)
@@ -72,7 +85,10 @@ class OAuthTokenEngine(
      * it stored when the user authorized. This proves the same app
      * that started the flow is finishing it.
      */
-    suspend fun exchangeCode(code: String): Result<OAuthTokens> = withContext(Dispatchers.IO) {
+    suspend fun exchangeCode(code: String, state: String?): Result<OAuthTokens> = withContext(Dispatchers.IO) {
+        if (!OAuthState.matches(pendingState, state)) {
+            return@withContext Result.failure(OAuthException("state mismatch: the sign-in response did not come from this request"))
+        }
         val verifier = pendingVerifier
             ?: return@withContext Result.failure(IllegalStateException("No pending PKCE verifier — call buildAuthorizeUrl first"))
 
@@ -106,7 +122,9 @@ class OAuthTokenEngine(
                 scope = if (json.has("scope")) json.getString("scope") else null
             )
             tokens = oauthTokens
+            onTokens?.invoke(oauthTokens)
             pendingVerifier = null
+            pendingState = null
             Result.success(oauthTokens)
         } catch (e: Exception) {
             Result.failure(e)
@@ -156,6 +174,7 @@ class OAuthTokenEngine(
                 scope = if (json.has("scope")) json.getString("scope") else null
             )
             tokens = refreshed
+            onTokens?.invoke(refreshed)
             Result.success(refreshed)
         } catch (e: Exception) {
             Result.failure(e)
@@ -169,9 +188,12 @@ class OAuthTokenEngine(
         val t = tokens ?: return null
         if (!t.isExpired) return t.accessToken
 
-        // Try to silently refresh
-        val refreshResult = refreshAccessToken()
-        return refreshResult.getOrNull()?.accessToken
+        // One refresh at a time; whoever waited finds a fresh token and skips its own.
+        return refreshLock.withLock {
+            val current = tokens ?: return@withLock null
+            if (!current.isExpired) current.accessToken
+            else refreshAccessToken().getOrNull()?.accessToken
+        }
     }
 
     /**
@@ -192,6 +214,7 @@ class OAuthTokenEngine(
     fun clearTokens() {
         tokens = null
         pendingVerifier = null
+        pendingState = null
     }
 
     private fun urlEncode(value: String): String =

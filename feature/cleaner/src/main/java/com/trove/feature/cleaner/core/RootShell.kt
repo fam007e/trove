@@ -142,8 +142,9 @@ class RootShell(
                                 stderrTail().let { if (it.isEmpty()) "" else ": $it" }
                         )
                     }
-                    val line = outQueue.poll(remainingMs, TimeUnit.MILLISECONDS)
-                        ?: throw RootUnavailableException("su process exited unexpectedly")
+                    // null means the wait elapsed: loop so the timeout branch above
+                    // reports it and tears the stuck session down. EOF is eofToken.
+                    val line = outQueue.poll(remainingMs, TimeUnit.MILLISECONDS) ?: continue
                     if (line == eofToken) {
                         throw RootUnavailableException("su process exited unexpectedly")
                     }

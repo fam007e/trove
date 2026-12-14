@@ -1,7 +1,6 @@
 package com.trove.core.crypto.biometric
 
 import android.content.Context
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.biometric.BiometricManager
@@ -54,13 +53,18 @@ object BiometricVaultGate {
             .setKeySize(KEY_SIZE)
             .setUserAuthenticationRequired(true)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            builder.setInvalidatedByBiometricEnrollment(true)
-        }
+        builder.setInvalidatedByBiometricEnrollment(true)
 
         val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         keyGenerator.init(builder.build())
         return keyGenerator.generateKey()
+    }
+
+    /** Removes the biometric key, e.g. after the fingerprint set changed and it became unusable. */
+    @Synchronized
+    fun deleteBiometricKey() {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        if (keyStore.containsAlias(BIOMETRIC_KEY_ALIAS)) keyStore.deleteEntry(BIOMETRIC_KEY_ALIAS)
     }
 
     fun createEncryptCryptoObject(): BiometricPrompt.CryptoObject {

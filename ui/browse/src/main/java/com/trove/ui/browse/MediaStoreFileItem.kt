@@ -113,14 +113,14 @@ class MediaStoreFileItem private constructor(
                     is com.trove.core.fs.Result.Failure -> return com.trove.core.fs.Result.Failure(t.exception)
                 }
                 try {
-                    (input as com.trove.core.fs.Result.Success).value.use { i ->
+                    input.value.use { i ->
                         when (val out = target.openOutputStream(false)) {
                             is com.trove.core.fs.Result.Success -> {
-                                (out as com.trove.core.fs.Result.Success).value.use { o -> i.copyTo(o) }
+                                out.value.use { o -> i.copyTo(o) }
                                 com.trove.core.fs.Result.Success(target)
                             }
                             is com.trove.core.fs.Result.Failure -> com.trove.core.fs.Result.Failure(
-                                (out as com.trove.core.fs.Result.Failure).exception
+                                out.exception
                             )
                         }
                     }

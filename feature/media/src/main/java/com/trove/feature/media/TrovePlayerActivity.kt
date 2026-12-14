@@ -4,7 +4,6 @@ import android.app.AlertDialog
 import android.app.PictureInPictureParams
 import android.content.ComponentName
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import android.view.View
@@ -298,7 +297,7 @@ class TrovePlayerActivity : AppCompatActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Enter Picture-in-Picture mode for videos if supported
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        run {
             val ctrl = controller
             if (ctrl != null && ctrl.isPlaying) {
                 try {
@@ -324,13 +323,13 @@ class TrovePlayerActivity : AppCompatActivity() {
     }
 
     private fun setupImmersiveMode() {
-        window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or View.SYSTEM_UI_FLAG_FULLSCREEN
-                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        )
+        // Edge-to-edge with hidden system bars that reappear briefly on a swipe from the
+        // edge: what the old LAYOUT_* / HIDE_* / IMMERSIVE_STICKY flags did together.
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
     }
 }

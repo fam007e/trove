@@ -120,12 +120,14 @@ class TroveTextEditorActivity : AppCompatActivity() {
             val text = withContext(Dispatchers.IO) {
                 when (val res = item.openInputStream()) {
                     is com.trove.core.fs.Result.Success ->
-                        res.value.use { it.readBytes().toString(Charsets.UTF_8) }
+                        res.value.use { input ->
+                            if (item.size > TextFiles.MAX_BYTES) null else TextFiles.decode(input.readBytes())
+                        }
                     is com.trove.core.fs.Result.Failure -> null
                 }
             }
             if (text == null) {
-                Toast.makeText(this@TroveTextEditorActivity, "Failed to read file", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@TroveTextEditorActivity, "Cannot edit: unreadable, larger than 2 MB, or not UTF-8 text", Toast.LENGTH_LONG).show()
                 finish()
                 return@launch
             }
@@ -146,18 +148,11 @@ class TroveTextEditorActivity : AppCompatActivity() {
     }
 
     private fun save() {
+        // Read the widget on the main thread, write on IO.
+        val text = editor.text.toString()
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
-                when (val res = item.openOutputStream(append = false)) {
-                    is com.trove.core.fs.Result.Success ->
-                        try {
-                            res.value.use { it.write(editor.text.toString().toByteArray(Charsets.UTF_8)) }
-                            true
-                        } catch (_: Exception) {
-                            false
-                        }
-                    is com.trove.core.fs.Result.Failure -> false
-                }
+                TextFiles.replace(File(item.path), text.toByteArray(Charsets.UTF_8))
             }
             if (ok) {
                 dirty = false

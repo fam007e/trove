@@ -92,7 +92,7 @@ class NetworkDialog(
                         hostField.visibility = View.GONE
                         portField.visibility = View.GONE
                         userField.visibility = View.VISIBLE
-                        userField.hint = "OAuth Client ID (optional)"
+                        userField.hint = "OAuth client ID (register your own)"
                         passField.visibility = View.GONE
                         pathField.visibility = View.GONE
                     }
@@ -119,7 +119,7 @@ class NetworkDialog(
         box.addView(label("Path / share"))
         box.addView(pathField)
 
-        val saved = Prefs.savedConnections().toList()
+        val saved = Prefs.savedConnections()
         if (saved.isNotEmpty()) {
             box.addView(label("Saved connections"))
             val savedList = ListView(context)
@@ -129,20 +129,20 @@ class NetworkDialog(
                 override fun getItemId(position: Int): Long = position.toLong()
                 override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup): View {
                     val tv = (convertView as? TextView) ?: TextView(context)
-                    tv.text = saved[position].split("|").take(4).joinToString("  ·  ")
+                    tv.text = with(saved[position]) { listOf(protocol, host, port, user).joinToString("  ·  ") }
                     tv.setPadding(8, 16, 8, 16)
                     return tv
                 }
             }
             savedList.setOnItemClickListener { _, _, p, _ ->
-                val parts = saved[p].split("|")
-                val protoIdx = protocols.indexOfFirst { it.name == parts[0] }.coerceAtLeast(0)
+                val entry = saved[p]
+                val protoIdx = protocols.indexOfFirst { it.name == entry.protocol }.coerceAtLeast(0)
                 typeSpinner.setSelection(protoIdx)
-                hostField.setText(parts[1])
-                portField.setText(parts[2])
-                userField.setText(parts[3])
-                passField.setText(parts[4])
-                pathField.setText(parts.getOrElse(5) { "" })
+                hostField.setText(entry.host)
+                portField.setText(entry.port)
+                userField.setText(entry.user)
+                passField.setText(entry.password)
+                pathField.setText(entry.path)
             }
             box.addView(savedList, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -178,16 +178,44 @@ class NetworkDialog(
                     password = passField.text.toString(),
                     path = pathField.text.toString().trim()
                 )
+                val oauth = if (!CloudSignIn.isOAuth(protocol)) null else {
+                    if (spec.user.isEmpty()) {
+                        Toast.makeText(context, "A client ID is required", Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
+                    }
+                    Prefs.addSavedConnection(spec)
+                    // null: the browser is open; the user connects again afterwards.
+                    CloudSignIn.engineOrSignIn(context, protocol, spec.user) ?: return@setPositiveButton
+                }
                 Toast.makeText(context, "Connecting to ${spec.host}:${spec.port}…", Toast.LENGTH_SHORT).show()
+                val pins = com.trove.core.net.HostKeyPins(java.io.File(context.filesDir, "sftp_known_hosts"))
+                NetworkConnectionFactory.hostKeyPins = pins
                 scope.launch {
-                    when (val res = NetworkConnectionFactory.connect(spec)) {
+                    // A revoked or unrefreshable token: forget it and sign in again.
+                    if (oauth != null && oauth.getValidAccessToken() == null) {
+                        CloudSignIn.signOut(context, protocol, spec.user)
+                        CloudSignIn.engineOrSignIn(context, protocol, spec.user)
+                        return@launch
+                    }
+                    when (val res = NetworkConnectionFactory.connect(spec, oauth)) {
                         is com.trove.core.fs.Result.Success -> {
                             Prefs.addSavedConnection(spec)
                             onConnected(spec, res.value)
                         }
-                        is com.trove.core.fs.Result.Failure -> Toast.makeText(
-                            context, "Connect failed: ${res.exception.message}", Toast.LENGTH_LONG
-                        ).show()
+                        is com.trove.core.fs.Result.Failure -> {
+                            val error = res.exception
+                            if (error is com.trove.core.net.HostKeyChangedException) {
+                                AlertDialog.Builder(context)
+                                    .setTitle("Host key changed")
+                                    .setMessage("${error.message}\n\nSomeone may be intercepting the " +
+                                        "connection. Continue only if you know the server was reinstalled.")
+                                    .setPositiveButton("Forget old key") { _, _ -> pins.forget(error.host, error.port) }
+                                    .setNegativeButton("Cancel", null)
+                                    .show()
+                            } else {
+                                Toast.makeText(context, "Connect failed: ${error.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
                 }
             }

@@ -1,6 +1,8 @@
 package com.trove.server.ftp.commands
 
-import com.trove.core.fs.resolve
+import com.trove.server.ftp.resolvePath
+import com.trove.server.ftp.virtualPath
+
 import com.trove.server.ftp.FtpSession
 import java.io.Writer
 
@@ -12,7 +14,7 @@ class SystCommand : FtpCommand {
 
 class PwdCommand : FtpCommand {
     override suspend fun execute(session: FtpSession, argument: String, writer: Writer) {
-        writer.writeResponse(257, "\"${session.currentDirectory.path}\" is current directory.")
+        writer.writeResponse(257, "\"${session.virtualPath(session.currentDirectory)}\" is current directory.")
     }
 }
 
@@ -30,16 +32,12 @@ class TypeCommand : FtpCommand {
 
 class CwdCommand : FtpCommand {
     override suspend fun execute(session: FtpSession, argument: String, writer: Writer) {
-        val root = session.rootDirectory
-        val base = if (argument.startsWith("/")) root else session.currentDirectory
-        val path = if (argument.startsWith("/")) argument.substring(1) else argument
-        
-        when (val result = base.resolve(path, jailRoot = root)) {
+        when (val result = session.resolvePath(argument)) {
             is com.trove.core.fs.Result.Success -> {
                 val target = result.value
                 if (target.isDirectory) {
                     session.currentDirectory = target
-                    writer.writeResponse(250, "Directory changed to ${target.path}")
+                    writer.writeResponse(250, "Directory changed to ${session.virtualPath(target)}")
                 } else {
                     writer.writeResponse(550, "Target is not a directory.")
                 }

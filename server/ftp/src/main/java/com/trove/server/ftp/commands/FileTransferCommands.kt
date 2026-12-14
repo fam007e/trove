@@ -1,5 +1,8 @@
 package com.trove.server.ftp.commands
 
+import com.trove.server.ftp.resolveParent
+import com.trove.server.ftp.resolvePath
+
 import com.trove.core.fs.Result
 import com.trove.server.ftp.FtpSession
 import kotlinx.coroutines.Dispatchers
@@ -9,7 +12,7 @@ import java.io.IOException
 
 class RetrCommand : FtpCommand {
     override suspend fun execute(session: FtpSession, argument: String, writer: Writer) {
-        val result = session.currentDirectory.findChild(argument)
+        val result = session.resolvePath(argument)
         if (result is Result.Failure) {
             writer.writeResponse(550, "File not found.")
             return
@@ -64,7 +67,13 @@ class StorCommand : FtpCommand {
         withContext(Dispatchers.IO) {
             try {
                 dataSocket.use { socket ->
-                    val createFileResult = session.currentDirectory.createFile(argument)
+                    // STOR replaces an existing file, as FTP clients expect.
+                    val createFileResult = session.resolveParent(argument).flatMap { (parent, name) ->
+                        when (val existing = parent.findChild(name)) {
+                            is Result.Success -> existing
+                            is Result.Failure -> parent.createFile(name)
+                        }
+                    }
                     if (createFileResult is Result.Success) {
                         val outputStreamResult = createFileResult.value.openOutputStream(false)
                         if (outputStreamResult is Result.Success) {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  This module is Trove's whole Media3 integration (a custom DataSource that feeds
+  FileItem streams to ExoPlayer, the player screen and the playback service). Media3
+  marks those extension points @UnstableApi, which lint reports as an error at every
+  use. Kotlin's own @OptIn cannot satisfy it (UnstableApi is a Java annotation with an
+  AndroidX marker), so the module opts in once, here. Review these call sites when
+  upgrading Media3.
+-->
+<lint>
+    <issue id="UnsafeOptInUsageError">
+        <option name="opt-in" value="androidx.media3.common.util.UnstableApi" />
+    </issue>
+</lint>

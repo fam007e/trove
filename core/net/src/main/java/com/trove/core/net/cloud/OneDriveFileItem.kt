@@ -3,8 +3,8 @@ package com.trove.core.net.cloud
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.PosixPermissions
 import com.trove.core.fs.Result
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
+import com.trove.core.fs.copyThroughStreams
+import com.trove.core.fs.moveThroughStreams
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -40,6 +40,9 @@ class OneDriveFileItem(
 ) : FileItem {
 
     companion object {
+        /** Graph simple upload (PUT .../content) is limited to 250 MB. */
+        private const val MAX_SIMPLE_UPLOAD = 250L * 1024 * 1024
+
         private const val GRAPH_BASE = "https://graph.microsoft.com/v1.0/me/drive"
 
         fun root(tokenEngine: OAuthTokenEngine): OneDriveFileItem {
@@ -56,7 +59,7 @@ class OneDriveFileItem(
         }
     }
 
-    private val httpClient = HttpClient(OkHttp)
+    private val httpClient get() = CloudHttp.client
 
     override val permissions: PosixPermissions =
         if (isDirectory) PosixPermissions.DIRECTORY_DEFAULT else PosixPermissions.DEFAULT
@@ -107,13 +110,30 @@ class OneDriveFileItem(
     }
 
     override suspend fun openOutputStream(append: Boolean): Result<OutputStream> {
-        return Result.Failure(UnsupportedOperationException("OneDrive uses upload API — use createFile()"))
+        if (isDirectory) return Result.Failure(UnsupportedOperationException("$name is a folder"))
+        if (append) return Result.Failure(UnsupportedOperationException("OneDrive cannot append to a file"))
+        val id = itemId
+        return Result.Success(
+            BufferedUploadStream(MAX_SIMPLE_UPLOAD, "OneDrive") { file -> uploadContent(id, file) }
+        )
+    }
+
+    /** Replaces the contents of an existing item (the empty placeholder made by createFile). */
+    private suspend fun uploadContent(id: String, file: java.io.File) = withContext(Dispatchers.IO) {
+        httpClient.put("$GRAPH_BASE/items/$id/content") {
+            header("Authorization", authHeader())
+            setBody(fileBody(file))
+        }
+        Unit
     }
 
     override suspend fun createFile(name: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
-            val encodedName = java.net.URLEncoder.encode(name, "UTF-8")
-            val response = httpClient.put("$GRAPH_BASE/items/$itemId:/$encodedName:/content") {
+            // URLEncoder is for forms: it writes a space as "+", which in a URL path is a literal
+            // plus sign, so "my file.txt" used to be created as "my+file.txt".
+            val encodedName = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+            // PUT replaces an existing item by default; fail instead of overwriting.
+            val response = httpClient.put("$GRAPH_BASE/items/$itemId:/$encodedName:/content?@microsoft.graph.conflictBehavior=fail") {
                 header("Authorization", authHeader())
                 contentType(ContentType.Application.OctetStream)
                 setBody(ByteArray(0))
@@ -174,16 +194,7 @@ class OneDriveFileItem(
     override suspend fun copyTo(dest: FileItem): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             if (dest !is OneDriveFileItem) {
-                val input = openInputStream()
-                if (input is Result.Failure) return@withContext Result.Failure(input.exception)
-                val created = dest.createFile(name)
-                if (created is Result.Failure) return@withContext Result.Failure(created.exception)
-                val os = (created as Result.Success).value.openOutputStream()
-                if (os is Result.Failure) return@withContext Result.Failure(os.exception)
-                (input as Result.Success).value.use { i ->
-                    (os as Result.Success).value.use { o -> i.copyTo(o) }
-                }
-                return@withContext created
+                return@withContext copyThroughStreams(dest)
             }
 
             val body = JSONObject().apply {
@@ -219,9 +230,7 @@ class OneDriveFileItem(
     override suspend fun moveTo(destDir: FileItem, newName: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             if (destDir !is OneDriveFileItem) {
-                val copied = copyTo(destDir)
-                if (copied is Result.Success) delete()
-                return@withContext copied
+                return@withContext moveThroughStreams(destDir, newName)
             }
 
             val body = JSONObject().apply {

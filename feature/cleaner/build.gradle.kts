@@ -25,7 +25,9 @@ android {
 dependencies {
     implementation(libs.androidxCoreKtx)
     implementation(libs.androidxAppCompat)
+    implementation(libs.androidxExifinterface)
     implementation(libs.kotlinxCoroutinesAndroid)
+    implementation(project(":core:fs"))
 
     testImplementation(libs.junit)
 }

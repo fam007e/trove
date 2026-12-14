@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.trove.core.fs.LocalFileItem
+import com.trove.ui.widgets.ZoomImageView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,6 +76,21 @@ class TroveImageViewerActivity : AppCompatActivity() {
         }
         rootLayout.addView(overlayTitle)
 
+        rootLayout.addView(
+            android.widget.Button(this).apply {
+                text = "Slideshow"
+                setOnClickListener {
+                    toggleSlideshow()
+                    text = if (isSlideshowRunning) "Stop" else "Slideshow"
+                }
+            },
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.END
+            )
+        )
+
         setContentView(rootLayout)
 
         viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
@@ -115,12 +131,11 @@ class TroveImageViewerActivity : AppCompatActivity() {
         override fun getItemCount(): Int = imagePaths.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ImageViewHolder {
-            val imageView = ImageView(parent.context).apply {
+            val imageView = ZoomImageView(parent.context).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                scaleType = ImageView.ScaleType.FIT_CENTER
             }
             return ImageViewHolder(imageView)
         }
@@ -130,15 +145,18 @@ class TroveImageViewerActivity : AppCompatActivity() {
         }
 
         override fun onViewRecycled(holder: ImageViewHolder) {
-            holder.recycle()
+            holder.release()
         }
     }
 
     private inner class ImageViewHolder(val imageView: ImageView) : RecyclerView.ViewHolder(imageView) {
         private var loadedBitmap: android.graphics.Bitmap? = null
 
+        private var job: kotlinx.coroutines.Job? = null
+
         fun bind(path: String) {
-            lifecycleScope.launch {
+            job?.cancel()
+            job = lifecycleScope.launch {
                 val bitmap = withContext(Dispatchers.IO) {
                     val fileItem = LocalFileItem(File(path))
                     val inResult = fileItem.openInputStream()
@@ -158,6 +176,11 @@ class TroveImageViewerActivity : AppCompatActivity() {
                 loadedBitmap = bitmap
                 imageView.setImageBitmap(bitmap)
             }
+        }
+
+        fun release() {
+            job?.cancel()
+            recycle()
         }
 
         fun recycle() {

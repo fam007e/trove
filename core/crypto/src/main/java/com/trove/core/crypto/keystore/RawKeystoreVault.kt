@@ -60,6 +60,14 @@ object RawKeystoreVault {
             .commit() // Synchronous write for security metadata
     }
 
+    /** Seals a value under the Keystore key; reverse with [decryptBase64]. */
+    fun encryptBase64(value: ByteArray): String {
+        val cipher = Cipher.getInstance(VaultConstants.AES_GCM_NO_PADDING).apply {
+            init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        }
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(value), Base64.NO_WRAP)
+    }
+
     fun decryptBase64(base64Ciphertext: String): ByteArray? {
         return try {
             val raw = Base64.decode(base64Ciphertext, Base64.NO_WRAP)

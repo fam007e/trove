@@ -61,6 +61,25 @@ class TabStateTest {
     }
 
     @Test
+    fun `removing a tab to the left keeps the same tab selected`() {
+        val state = TabState()
+        listOf("A", "B", "C").forEach { state.add(it) }
+        state.select(1) // B
+        state.remove(0) // close A
+        assertEquals(listOf("B", "C"), state.labelList)
+        assertEquals("selection must follow B", 0, state.selectedIndex)
+    }
+
+    @Test
+    fun `selectionAfterRemove covers left, right, same and last`() {
+        assertEquals(1, TabState.selectionAfterRemove(selected = 2, removed = 0, newSize = 3)) // left
+        assertEquals(1, TabState.selectionAfterRemove(selected = 1, removed = 2, newSize = 3)) // right
+        assertEquals(1, TabState.selectionAfterRemove(selected = 1, removed = 1, newSize = 3)) // same, next slides in
+        assertEquals(1, TabState.selectionAfterRemove(selected = 2, removed = 2, newSize = 2)) // same, was last
+        assertEquals(0, TabState.selectionAfterRemove(selected = 0, removed = 0, newSize = 0)) // none left
+    }
+
+    @Test
     fun `remove out of range is rejected`() {
         val state = TabState()
         state.add("keep")

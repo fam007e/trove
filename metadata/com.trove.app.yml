@@ -1,0 +1,56 @@
+AntiFeatures:
+  NonFreeNet:
+    en-US: Optional access to Google Drive, Dropbox, OneDrive, MediaFire and TeraBox.
+Categories:
+  - System
+License: Apache-2.0
+AuthorName: Trove Contributors
+SourceCode: https://github.com/fam007e/trove
+IssueTracker: https://github.com/fam007e/trove/issues
+Changelog: https://github.com/fam007e/trove/releases
+AutoName: Trove
+Summary: A reproducible, secure Android file manager
+Description: |-
+  Trove is a clean-room Android file manager with F-Droid reproducible
+  builds, AES-256-GCM encryption at rest, and support for FTP, SFTP,
+  SMB, and WebDAV protocols. Built-in engines for archive browsing, image
+  viewing, PDF rendering, media playback, and universal metadata tagging.
+
+  Remote storage is optional. FTP, SFTP, SMB and WebDAV work with any
+  server you choose. Google Drive, Dropbox and OneDrive are also available
+  as backends: you register your own app with the provider and enter its
+  OAuth client ID, and Trove then talks only to that provider's servers.
+  MediaFire and TeraBox use your account credentials. No cloud service is
+  contacted unless you add one.
+
+  The built-in Cleaner finds and clears app caches, leftover data from
+  uninstalled apps, duplicate files, and junk matched by toggleable
+  filters. Public storage is cleaned with ordinary access; private app
+  data needs a superuser grant (Magisk or another su manager), and an
+  accessibility mode can drive the system "Clear cache" screen without
+  root. Nothing is deleted without a preview and an explicit
+  confirmation.
+
+  Further storage tools: Storage Analyzer and a space report, a scheduler
+  that only notifies, an uninstall watcher, AppControl (disable or
+  force-stop apps with root), Swiper (keep or delete files one by one,
+  with undo) and Squeezer (image compression, copy by default).
+
+RepoType: git
+Repo: https://github.com/fam007e/trove.git
+
+Builds:
+  - versionName: v2026.12.11
+    versionCode: 20261211
+    commit: v2026.12.11
+    subdir: app
+    gradle:
+      - assembleRelease
+    output: app/build/outputs/apk/release/app-release-unsigned.apk
+  # The versioning scheme is tag-derived (vYYYY.MM.DD -> versionCode YYYYMMDD,
+  # monotonic, int32-safe until year 9999) — never cut two releases on the same day.
+  # Do NOT add a prebuild that turns minification off: the upstream release is built
+  # with R8, so an unminified F-Droid build could never match it byte for byte.
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags

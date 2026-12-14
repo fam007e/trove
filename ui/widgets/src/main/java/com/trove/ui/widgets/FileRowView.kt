@@ -56,6 +56,7 @@ class FileRowView(ctx: Context) : View(ctx) {
     }
 
     private val iconBounds = RectF()
+    private val iconClip = android.graphics.Path()
     private val selectionBounds = RectF()
     private val dateFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
 
@@ -71,10 +72,20 @@ class FileRowView(ctx: Context) : View(ctx) {
             }
         }
 
+    /** "size • date" line, built once per bind instead of on every frame. */
+    private var metaText: String = ""
+
+    /** Runs when the bound data changes (not while drawing), so draw never builds strings. */
+    private fun refreshMeta(fi: FileItem?) {
+        metaText = if (fi == null) "" else
+            "${formatSize(displaySize ?: fi.size)}  •  ${dateFormatter.format(Date(fi.lastModified))}"
+    }
+
     var item: FileItem? = null
         set(v) {
             field = v
             contentDescription = v?.name
+            refreshMeta(v)
             // Dynamic icon tint based on item type
             iconPaint.color = when {
                 v == null -> colorNord3
@@ -102,6 +113,7 @@ class FileRowView(ctx: Context) : View(ctx) {
         set(v) {
             if (field != v) {
                 field = v
+                refreshMeta(item)
                 invalidate()
             }
         }
@@ -191,6 +203,10 @@ class FileRowView(ctx: Context) : View(ctx) {
         return super.onTouchEvent(event)
     }
 
+    // View.onTouchEvent already turns a tap into performClick(); declaring it keeps the
+    // accessibility entry point (TalkBack "double tap to activate") explicit.
+    override fun performClick(): Boolean = super.performClick()
+
     override fun onDraw(c: Canvas) {
         val fi = item ?: return
         if (gridMode) {
@@ -222,11 +238,10 @@ class FileRowView(ctx: Context) : View(ctx) {
         val thumb = thumbnail
         if (thumb != null && !thumb.isRecycled) {
             val radius = context.dp(6f)
-            val path = android.graphics.Path().apply {
-                addRoundRect(iconBounds, radius, radius, android.graphics.Path.Direction.CW)
-            }
+            iconClip.rewind()
+            iconClip.addRoundRect(iconBounds, radius, radius, android.graphics.Path.Direction.CW)
             c.save()
-            c.clipPath(path)
+            c.clipPath(iconClip)
             drawBitmapCover(c, thumb, iconBounds)
             c.restore()
         } else {
@@ -247,9 +262,7 @@ class FileRowView(ctx: Context) : View(ctx) {
         c.drawText(ellipsizedName.toString(), textLeft, height / 2f - context.dp(2f), namePaint)
 
         // Meta (Size and Date)
-        val shownSize = displaySize ?: fi.size
-        val meta = "${formatSize(shownSize)}  •  ${dateFormatter.format(Date(fi.lastModified))}"
-        c.drawText(meta, textLeft, height / 2f + context.dp(17f), metaPaint)
+        c.drawText(metaText, textLeft, height / 2f + context.dp(17f), metaPaint)
     }
 
     /** Grid cell: icon tile centered top, name below, count/badge overlaid. */
@@ -267,11 +280,10 @@ class FileRowView(ctx: Context) : View(ctx) {
         val thumb = thumbnail
         if (thumb != null && !thumb.isRecycled) {
             val radius = context.dp(8f)
-            val path = android.graphics.Path().apply {
-                addRoundRect(iconBounds, radius, radius, android.graphics.Path.Direction.CW)
-            }
+            iconClip.rewind()
+            iconClip.addRoundRect(iconBounds, radius, radius, android.graphics.Path.Direction.CW)
             c.save()
-            c.clipPath(path)
+            c.clipPath(iconClip)
             drawBitmapCover(c, thumb, iconBounds)
             c.restore()
         } else {
@@ -329,10 +341,5 @@ class FileRowView(ctx: Context) : View(ctx) {
         c.drawBitmap(bmp, null, RectF(left, top, left + drawW, top + drawH), null)
     }
 
-    private fun formatSize(size: Long): String {
-        if (size <= 0) return "0 B"
-        val units = arrayOf("B", "KB", "MB", "GB", "TB")
-        val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt()
-        return String.format("%.1f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
-    }
+    private fun formatSize(size: Long): String = formatByteSize(size)
 }

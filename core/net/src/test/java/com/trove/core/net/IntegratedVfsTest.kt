@@ -45,8 +45,10 @@ class IntegratedVfsTest {
             every { mockClient.replyCode } returns 226
             every { mockClient.replyString } returns "226 Success"
             
-            // Stub mlistFile to return success for existence checks
-            every { mockClient.mlistFile(any()) } returns destFtpFile
+            // The destination must not exist yet (createFile refuses existing names), and
+            // exists once it has been stored. returnsMany repeats its last value.
+            every { mockClient.mlistFile(any()) } returns null
+            every { mockClient.mlistFile("/dest/src.txt") } returnsMany listOf(null, destFtpFile)
             
             // Stub streaming methods
             val inputStream = ByteArrayInputStream("1234567890".toByteArray())
@@ -67,6 +69,34 @@ class IntegratedVfsTest {
                 mockClient.storeFileStream("/dest/src.txt")
                 mockClient.completePendingCommand()
             }
+        }
+    }
+
+    @Test
+    fun testFtpCopyToExistingNameIsRefusedAndWritesNothing(): Unit = runBlocking {
+        withTimeout(60000) {
+            val mockClient = mockk<FTPClient>(relaxed = true)
+            val sessionManager = SessionManager(mockClient)
+
+            val srcFtpFile = mockk<org.apache.commons.net.ftp.FTPFile>()
+            every { srcFtpFile.name } returns "src.txt"
+            every { srcFtpFile.size } returns 10L
+            every { srcFtpFile.timestamp } returns java.util.Calendar.getInstance()
+            every { srcFtpFile.isDirectory } returns false
+            every { srcFtpFile.hasPermission(any(), any()) } returns true
+
+            val existing = mockk<org.apache.commons.net.ftp.FTPFile>()
+            every { existing.name } returns "src.txt"
+            every { mockClient.mlistFile("/dest/src.txt") } returns existing
+
+            val srcItem = FTPFileItem(sessionManager, srcFtpFile, "/src")
+            val destDir = FTPFileItem(sessionManager, mockk(relaxed = true), "/dest")
+
+            val result = srcItem.copyTo(destDir)
+
+            assertTrue("copy onto an existing name must fail", result is Result.Failure)
+            verify(exactly = 0) { mockClient.storeFile(any(), any()) }
+            verify(exactly = 0) { mockClient.storeFileStream(any()) }
         }
     }
 }

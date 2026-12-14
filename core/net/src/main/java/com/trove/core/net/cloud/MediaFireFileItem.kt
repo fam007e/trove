@@ -3,8 +3,8 @@ package com.trove.core.net.cloud
 import com.trove.core.fs.FileItem
 import com.trove.core.fs.PosixPermissions
 import com.trove.core.fs.Result
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
+import com.trove.core.fs.copyThroughStreams
+import com.trove.core.fs.moveThroughStreams
 import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsChannel
@@ -45,7 +45,7 @@ class MediaFireFileItem(
             appId: String = "42511",
             apiKey: String = ""
         ): Result<MediaFireFileItem> = withContext(Dispatchers.IO) {
-            val client = HttpClient(OkHttp)
+            val client = CloudHttp.client
             try {
                 val signature = java.security.MessageDigest.getInstance("SHA-1")
                     .digest("$email$pass$appId$apiKey".toByteArray(Charsets.UTF_8))
@@ -85,7 +85,7 @@ class MediaFireFileItem(
         }
     }
 
-    private val httpClient = HttpClient(OkHttp)
+    private val httpClient get() = CloudHttp.client
 
     override val permissions: PosixPermissions =
         if (isDirectory) PosixPermissions.DIRECTORY_DEFAULT else PosixPermissions.DEFAULT
@@ -281,16 +281,7 @@ class MediaFireFileItem(
     override suspend fun copyTo(dest: FileItem): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             if (dest !is MediaFireFileItem) {
-                val input = openInputStream()
-                if (input is Result.Failure) return@withContext Result.Failure(input.exception)
-                val created = dest.createFile(name)
-                if (created is Result.Failure) return@withContext Result.Failure(created.exception)
-                val os = (created as Result.Success).value.openOutputStream()
-                if (os is Result.Failure) return@withContext Result.Failure(os.exception)
-                (input as Result.Success).value.use { i ->
-                    (os as Result.Success).value.use { o -> i.copyTo(o) }
-                }
-                return@withContext created
+                return@withContext copyThroughStreams(dest)
             }
 
             // Same-backend copy via MediaFire API
@@ -327,9 +318,7 @@ class MediaFireFileItem(
     override suspend fun moveTo(destDir: FileItem, newName: String): Result<FileItem> = withContext(Dispatchers.IO) {
         try {
             if (destDir !is MediaFireFileItem) {
-                val copied = copyTo(destDir)
-                if (copied is Result.Success) delete()
-                return@withContext copied
+                return@withContext moveThroughStreams(destDir, newName)
             }
 
             val endpoint = if (isDirectory) "$API_BASE/folder/move.php" else "$API_BASE/file/move.php"

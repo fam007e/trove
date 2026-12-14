@@ -121,6 +121,11 @@ fun Route.configureWebDavRoutes(root: FileItem) {
             val path = call.parameters.getAll("path")?.joinToString("/") ?: ""
             when (val result = root.resolve(path, jailRoot = root)) {
                 is Result.Success -> {
+                    if (result.value.path == root.path) {
+                        // DELETE / would erase the whole shared storage.
+                        call.respond(HttpStatusCode.Forbidden)
+                        return@delete
+                    }
                     when (val deleteResult = result.value.delete()) {
                         is Result.Success -> call.respond(HttpStatusCode.NoContent)
                         is Result.Failure -> call.respond(HttpStatusCode.InternalServerError)
@@ -160,11 +165,30 @@ fun Route.configureWebDavRoutes(root: FileItem) {
                 when (val sourceResult = root.resolve(sourcePath, jailRoot = root)) {
                     is Result.Success -> {
                         val sourceItem = sourceResult.value
+                        if (sourceItem.path == root.path) {
+                            call.respond(HttpStatusCode.Forbidden)
+                            return@handle
+                        }
                         val destParentPath = destPath.substringBeforeLast("/", "")
                         val destName = destPath.substringAfterLast("/")
 
                         when (val destParentResult = root.resolve(destParentPath, jailRoot = root)) {
                             is Result.Success -> {
+                                // RFC 4918: replace the destination unless "Overwrite: F".
+                                val existing = destParentResult.value.findChild(destName).getOrNull()
+                                if (existing != null && existing.path != sourceItem.path) {
+                                    if (call.request.header("Overwrite") == "F") {
+                                        call.respond(HttpStatusCode.PreconditionFailed)
+                                        return@handle
+                                    }
+                                    if (existing.path == root.path ||
+                                        sourceItem.path.startsWith(existing.path + "/") ||
+                                        existing.delete() !is Result.Success
+                                    ) {
+                                        call.respond(HttpStatusCode.Forbidden)
+                                        return@handle
+                                    }
+                                }
                                 when (val moveResult = sourceItem.moveTo(destParentResult.value, destName)) {
                                     is Result.Success -> call.respond(HttpStatusCode.Created)
                                     is Result.Failure -> call.respond(HttpStatusCode.Forbidden)

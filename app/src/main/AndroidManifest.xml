@@ -4,14 +4,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.ACCESS_SUPERUSER" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 
     <application
         android:name="com.trove.app.AppImpl"
@@ -57,9 +57,29 @@
             </intent-filter>
         </service>
 
-        <service android:name="com.trove.server.ftp.FtpServerService" android:exported="false" />
-        <service android:name="com.trove.server.webdav.WebDavServerService" android:exported="false" />
-        <service android:name="com.trove.server.sftp.SftpServerService" android:exported="false" />
+        <service android:name="com.trove.server.ftp.FtpServerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name="com.trove.server.webdav.WebDavServerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <service android:name="com.trove.server.sftp.SftpServerService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+
+        <activity
+            android:name="com.trove.ui.browse.CloudAuthActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.trove.app" />
+            </intent-filter>
+        </activity>
+
+        <!-- Receives the Shizuku binder; without it Shizuku.pingBinder() is always false. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

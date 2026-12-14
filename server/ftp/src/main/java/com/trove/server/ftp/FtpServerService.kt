@@ -3,7 +3,9 @@ package com.trove.server.ftp
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import com.trove.core.fs.utils.ServerForeground
 import com.trove.core.crypto.auth.CredentialManager
+import com.trove.core.crypto.auth.ServerLogin
 import com.trove.core.fs.LocalFileItem
 import com.trove.core.fs.utils.NetworkUtils
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +24,7 @@ class FtpServerService : Service() {
     private var isRunning = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ServerForeground.enter(this, 2121, "FTP server running")
         if (!isRunning) {
             val port = intent?.getIntExtra("port", 2121) ?: 2121
             val rootPath = intent?.getStringExtra("rootPath") ?: "/sdcard"
@@ -29,16 +32,11 @@ class FtpServerService : Service() {
             val credentialManager = CredentialManager(this)
             
             // If first run or setup requested, initialize default/provided creds
-            if (credentialManager.getAllCredentials().isEmpty()) {
-                val user = intent?.getStringExtra("user") ?: "admin"
-                val passHash = intent?.getStringExtra("pass_hash") 
-                    ?: "\$2a\$10\$fy32JLXsrBesOAo.8Pa0DeamFvYJl2.7.1Lp0STVpgH1arVg1DAyW"
-                credentialManager.storeHash(user, passHash)
-            }
+            ServerLogin.getOrCreate(this)
             
             startServer(port, rootPath, credentialManager.getAllCredentials())
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startServer(port: Int, rootPath: String, credentials: Map<String, String>) {

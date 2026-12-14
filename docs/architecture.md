@@ -4,7 +4,7 @@ title: Architecture
 
 # Architecture
 
-Trove is 16 decoupled Gradle modules over one virtual filesystem abstraction. No module imports another module's concrete classes — everything crosses boundaries through `FileItem` interfaces and small data types (`Result<T>`, `MetadataBundle`, …).
+Trove is 16 decoupled Gradle modules over one virtual filesystem abstraction. Modules do not reach into each other's concrete classes — everything crosses boundaries through `FileItem` interfaces and small data types (`Result<T>`, `MetadataBundle`, …). The one shared utility is `SafeDelete` in `:core:fs`, used by `:feature:cleaner` and `:privilege` so that no deletion follows symlinks.
 
 ## Module map
 
@@ -14,16 +14,16 @@ Trove is 16 decoupled Gradle modules over one virtual filesystem abstraction. No
 | `:ui:browse` | `BrowseActivity` (top bar, tabs, dual-pane host, drawer), `BrowseFragment`, selection ops, dialogs, Home dashboard |
 | `:ui:widgets` | Custom-drawn controls: `TroveTabBar`, `TroveBreadcrumbBar`, `FileRowView` |
 | `:core:fs` | `FileItem` interface + `LocalFileItem`, `ScopedFileItem`, path canonicalization, `Result` |
-| `:core:net` | FTP, SFTP (MINA SSHD), SMB, WebDAV clients; cloud backends (Drive, Dropbox, OneDrive, MediaFire, TeraBox); OAuth PKCE engine |
+| `:core:net` | FTP, SFTP (sshj client), SMB, WebDAV clients; cloud backends (Drive, Dropbox, OneDrive, MediaFire, TeraBox); OAuth PKCE engine |
 | `:core:crypto` | `TrveChunked*` AES-256-GCM streaming vault, Argon2id key derivation, biometric auth, EncFS config parsing, `VaultFileItem` |
-| `:server:ftp` / `:server:webdav` / `:server:sftp` | Embedded background servers (ports 2121 / 8080 / 2222), started explicitly from the ⋮ menu |
+| `:server:ftp` / `:server:webdav` / `:server:sftp` | Embedded background servers (FTP: own command handlers; WebDAV: Ktor/Netty; SFTP: MINA SSHD; ports 2121 / 8443 (HTTPS) / 2222), started explicitly from the ⋮ menu |
 | `:privilege` | `TrovePrivilegedService` — Shizuku user service with AIDL surface (`stat`, `listFiles`, `openFile`, `rename`, `delete`, `mkdir`) and caller-UID validation |
-| `:feature:archive` | 7-Zip-JBinding fork engine; browse-inside, create, extract (ZIP, 7Z, TAR, GZ, BZ2, XZ, RAR) |
+| `:feature:archive` | Apache Commons Compress, zip4j and XZ for Java; browse-inside, create, extract (ZIP, 7Z, TAR, GZ, BZ2, XZ). `.rar` is recognized by name but there is no RAR decoder |
 | `:feature:image` | Bounds-first decoding, bitmap pooling, EXIF orientation |
 | `:feature:pdf` | PDFBox-based viewer, day/night modes, text extraction |
 | `:feature:tagger` | JAudioTagger + metadata-extractor engines; read/write tags for audio, image, video, ebook files |
 | `:feature:media` | Media3/ExoPlayer with a custom `FileItemDataSource` that streams from **any** backend |
-| `:feature:cleaner` | Storage cleaning: App Cleaner, Corpse Finder, Deduplicator, System Cleaner; persistent `su` shell (`RootShell`) with a framed sentinel protocol; pure, unit-tested decision logic (`ShellProtocol`, `AutomationPlanner`, filter rules, keep rules); accessibility automation service for root-less cache clearing |
+| `:feature:cleaner` | Storage cleaning: App Cleaner, Corpse Finder, Deduplicator, System Cleaner (plus user-defined filters); storage tools: Storage Analyzer and free-space history (`storage/`), Space report (`CleanLog`), AppControl (`appcontrol/`), Scheduler (`scheduler/`, JobScheduler, notify-only), uninstall watcher (`watcher/`), Swiper (`swiper/`), Squeezer (`squeezer/`), settings backup (`configbackup/`). Each tool keeps its decision logic in a plain-JVM file with unit tests and its Android code in a thin activity; persistent `su` shell (`RootShell`) with a framed sentinel protocol; pure, unit-tested decision logic (`ShellProtocol`, `AutomationPlanner`, filter rules, keep rules); accessibility automation service for root-less cache clearing |
 
 ## The `FileItem` abstraction
 
