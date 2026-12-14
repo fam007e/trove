@@ -13,26 +13,27 @@ package com.trove.core.net.cloud
  *   Enable "Mobile and desktop applications" platform. No secret for PKCE.
  * - Nextcloud: Register in the Nextcloud instance's OAuth admin panel.
  *
- * The placeholder client IDs below must be replaced with real ones
- * registered to Trove's package name (com.trove.app). They are set to
- * obviously-fake values so the app compiles and tests pass, while
- * making it clear they need real registration.
+ * Trove bundles NO client IDs. The user registers their own app with the
+ * provider and pastes its client ID into the "Add network place" dialog
+ * (the ID is also the key under which the sealed tokens are stored). There
+ * is no Gradle property for client IDs, so builds contain no provider
+ * credentials and are identical for everyone (F-Droid reproducibility).
  *
- * F-DROID NOTE:
- * F-Droid reproducible builds require deterministic client IDs. Each
- * user/distributor can supply their own via gradle properties:
- *   -Ptrove.oauthGoogleClientId="xxx.apps.googleusercontent.com"
+ * Consequences for users: Google Drive needs a Google Cloud project, and a
+ * project left in "Testing" status gets refresh tokens that expire after 7
+ * days, so the user must sign in again weekly. Dropbox and Microsoft apps
+ * have their own registration steps and limits.
  */
 object CloudProviders {
 
     /**
      * Google Drive via OAuth 2.0 PKCE.
      *
-     * Scopes:
-     * - drive.file: per-file access to files created/opened by the app
-     * - drive.readonly: read-only access to all files (broader)
-     *
-     * We use drive.file for minimal-privilege principle.
+     * Scope: full Drive access (`auth/drive`). A file manager must browse and
+     * modify files it did not create; the narrower `drive.file` scope would
+     * only show files this app created or opened, which defeats browsing.
+     * Google treats `drive` as a restricted scope, so the user's own project
+     * will show an "unverified app" warning at sign-in.
      */
     fun googleDrive(clientId: String): OAuthProviderConfig = OAuthProviderConfig(
         name = "Google Drive",
@@ -64,7 +65,8 @@ object CloudProviders {
      * OneDrive / Microsoft Graph via OAuth 2.0 PKCE.
      *
      * Uses the common (multi-tenant) Azure AD endpoint.
-     * Files.ReadWrite gives full file access.
+     * `Files.ReadWrite.All` gives read/write access to all of the user's files;
+     * `offline_access` is what returns a refresh token.
      */
     fun oneDrive(clientId: String): OAuthProviderConfig = OAuthProviderConfig(
         name = "OneDrive",

@@ -31,6 +31,7 @@ title: Trove
 | [Building](building.md) | Prerequisites, version stamping, reproducible builds |
 | [Releases](releases.md) | Tag pipeline, unsigned CI builds, local signing flow |
 | [Security model](security.md) | Permissions, sandboxing, vault crypto, servers, audits |
+| [Cloud setup](cloud.md) | Register your own Google Drive, Dropbox and OneDrive client ID |
 | [UI parity & clean-room policy](ui-parity.md) | What is replicated, what is never copied |
 | [CI workflows](workflows.md) | The GitHub Actions pipelines and their contracts |
 | [Roadmap](roadmap.md) | Honest list of what is not done yet |

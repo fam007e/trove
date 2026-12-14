@@ -87,6 +87,7 @@ CI builds an **unsigned** APK on every `vYYYY.MM.DD` tag and hard-fails if the a
 | [Building](docs/building.md) | Prerequisites, version stamping, reproducibility |
 | [Releases](docs/releases.md) | Tag pipeline, local signing, first-release checklist |
 | [Security model](docs/security.md) | Permissions, vault crypto, servers, audits |
+| [Cloud setup](docs/cloud.md) | Register your own Google Drive, Dropbox and OneDrive client ID |
 | [UI parity & clean-room](docs/ui-parity.md) | What is replicated, what is never copied |
 | [CI workflows](docs/workflows.md) | All GitHub Actions pipelines |
 | [Roadmap](docs/roadmap.md) | What is not done yet |

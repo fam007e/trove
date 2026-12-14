@@ -1,3 +1,6 @@
+AntiFeatures:
+  NonFreeNet:
+    en-US: Optional access to Google Drive, Dropbox, OneDrive, MediaFire and TeraBox.
 Categories:
   - System
 License: Apache-2.0
@@ -13,6 +16,13 @@ Description: |-
   SMB, and WebDAV protocols. Built-in engines for archive browsing, image
   viewing, PDF rendering, media playback, and universal metadata tagging.
 
+  Remote storage is optional. FTP, SFTP, SMB and WebDAV work with any
+  server you choose. Google Drive, Dropbox and OneDrive are also available
+  as backends: you register your own app with the provider and enter its
+  OAuth client ID, and Trove then talks only to that provider's servers.
+  MediaFire and TeraBox use your account credentials. No cloud service is
+  contacted unless you add one.
+
   The built-in Cleaner finds and clears app caches, leftover data from
   uninstalled apps, duplicate files, and junk matched by toggleable
   filters. Public storage is cleaned with ordinary access; private app
@@ -20,6 +30,11 @@ Description: |-
   accessibility mode can drive the system "Clear cache" screen without
   root. Nothing is deleted without a preview and an explicit
   confirmation.
+
+  Further storage tools: Storage Analyzer and a space report, a scheduler
+  that only notifies, an uninstall watcher, AppControl (disable or
+  force-stop apps with root), Swiper (keep or delete files one by one,
+  with undo) and Squeezer (image compression, copy by default).
 
 RepoType: git
 Repo: https://github.com/fam007e/trove.git

@@ -24,7 +24,7 @@ All notable changes to Trove are documented in this file.
 
 ### Features & Improvements
 - Added a biometric unlock off-switch, menu-driven vault creation/unlock, and in-vault image/PDF viewing.
-- Added uploads to Google Drive, Dropbox and OneDrive, and OAuth sign-in wiring.
+- Added uploads to Google Drive, Dropbox and OneDrive, and OAuth sign-in wiring. Trove bundles no OAuth client IDs: you register your own app with the provider and enter its client ID when adding the connection.
 - Added transfer progress, cancellation, and rotation survival; added PDF/image viewer zoom, jump, resume, and slideshow.
 - Added custom System Cleaner filters (glob, regex, extension, scope, size, age) with a time-budgeted regex and JSON import/export.
 - Added Storage Analyzer, free-space history and a Space report.
@@ -35,10 +35,10 @@ All notable changes to Trove are documented in this file.
 - Added Squeezer (image compression, copy by default, explicit replace).
 
 ### Build & Docs
-- Configured reproducible F-Droid metadata (`metadata/com.trove.app.yml`).
+- Configured reproducible F-Droid metadata (`metadata/com.trove.app.yml`), including the `NonFreeNet` anti-feature for the optional cloud backends.
 - Bumped AGP to 9.5.3 and Gradle to 9.9.4 (wrapper jar verified, distribution pinned with `distributionSha256Sum`). Dependency-verification metadata was regenerated with additions only.
 - Raised `compileSdk` and `targetSdk` to 36 (Google Play requirement from 2026-08-31).
-- Added a PR rules/lint workflow, issue/PR templates and Dependabot configuration. Pinned all third-party GitHub Actions to commit SHAs, set `persist-credentials: false` on checkouts, and added a lint timeout and `keystore.properties` to the PR forbidden-file check.
+- Added a PR rules/lint workflow, issue/PR templates and Dependabot configuration. Pinned all third-party GitHub Actions to commit SHAs, set `persist-credentials: false` on checkouts, added job timeouts and a full test-report upload to CI, and added `keystore.properties` to the PR forbidden-file check.
 - Aligned the README and docs with the code (archive support, SFTP client, vault viewer behavior, test count, versions) and documented dependency verification and the storage-tool security model.
 
 ## [v2026.11.21] - 2026-11-21 (`versionCode: 20261121`)
